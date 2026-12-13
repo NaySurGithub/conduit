@@ -298,6 +298,8 @@ namespace conduit::d3d12 {
             return D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         case topology::line_list:
             return D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
+        case topology::patch_list:
+            return D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
         default:
             return D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT;
         }

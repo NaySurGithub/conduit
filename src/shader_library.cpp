@@ -41,8 +41,10 @@ namespace conduit {
                 return 0;
             case shader_stage::fragment:
                 return 1;
-            default:
+            case shader_stage::compute:
                 return 2;
+            default:
+                return UINT8_MAX;
             }
         }
     }
@@ -146,8 +148,10 @@ namespace conduit {
         const size_t index = static_cast<size_t>(&program - programs_.data());
         if (index >= programs_.size())
             return {};
+        const uint8_t id = stage_id(stage);
+        if (id == UINT8_MAX) return {};
         for (const blob& b : blobs_[index])
-            if (b.stage == stage_id(stage) && b.target == static_cast<uint8_t>(target))
+            if (b.stage == id && b.target == static_cast<uint8_t>(target))
                 return data_.subspan(b.offset, b.bytes);
         return {};
     }

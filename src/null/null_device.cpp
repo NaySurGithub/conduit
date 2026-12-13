@@ -354,6 +354,10 @@ namespace conduit {
                 return pipeline_layouts_.alloc(null_pipeline_layout{desc});
             }
             pipeline_handle create_graphics_pipeline(const graphics_pipeline_desc& desc) override {
+                if (uses_tessellation(desc)) {
+                    report_device_error("CreateGraphicsPipeline: tessellation is not implemented on the null backend");
+                    return {};
+                }
                 if (!pipeline_layouts_.get(desc.layout))
                     report_device_error("CreateGraphicsPipeline: unknown layout");
                 if (!shaders_.get(desc.vertex))

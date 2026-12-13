@@ -33,6 +33,10 @@ namespace conduit::webgpu {
     }
 
     pipeline_handle webgpu_device::create_graphics_pipeline(const graphics_pipeline_desc& desc) {
+        if (uses_tessellation(desc)) {
+            report_error("CreateGraphicsPipeline: tessellation is not implemented on this backend");
+            return {};
+        }
         const pipeline_layout* pl = pipeline_layouts_.get(desc.layout);
         const shader* vs = shaders_.get(desc.vertex);
         const shader* fs = shaders_.get(desc.fragment);

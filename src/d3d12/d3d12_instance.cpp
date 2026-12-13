@@ -349,6 +349,9 @@ namespace conduit::d3d12 {
     void device::fill_caps() {
         device_features& f = caps_.features;
         device_limits& l = caps_.limits;
+        // Feature level 12 includes hull and domain shaders (1..32 control points).
+        f.tessellation_shaders = true;
+        l.max_patch_control_points = 32;
         D3D12_FEATURE_DATA_D3D12_OPTIONS o{};
         device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof(o));
         D3D12_FEATURE_DATA_D3D12_OPTIONS1 o1{};

@@ -278,6 +278,10 @@ namespace conduit::vk {
             out |= VK_SHADER_STAGE_COMPUTE_BIT;
         if (s & shader_stage::geometry)
             out |= VK_SHADER_STAGE_GEOMETRY_BIT;
+        if (s & shader_stage::tessellation_control)
+            out |= VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT;
+        if (s & shader_stage::tessellation_evaluation)
+            out |= VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
         return out;
     }
 

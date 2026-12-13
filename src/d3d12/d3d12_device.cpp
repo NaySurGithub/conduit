@@ -823,7 +823,7 @@ namespace conduit::d3d12 {
 
     struct device::pipeline_job {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
-        std::shared_ptr<const std::vector<uint8_t>> vs, ps;
+        std::shared_ptr<const std::vector<uint8_t>> vs, ps, hs, ds;
         std::array<D3D12_INPUT_ELEMENT_DESC, max_vertex_attributes> elements{};
         winrt::com_ptr<ID3D12RootSignature> root;
         std::wstring library_name;
@@ -844,6 +844,8 @@ namespace conduit::d3d12 {
         job.pd.VS = {job.vs->data(), job.vs->size()};
         if (job.ps)
             job.pd.PS = {job.ps->data(), job.ps->size()};
+        if (job.hs) job.pd.HS = {job.hs->data(), job.hs->size()};
+        if (job.ds) job.pd.DS = {job.ds->data(), job.ds->size()};
         job.pd.InputLayout = {job.elements.data(), job.attribute_count};
         winrt::com_ptr<ID3D12PipelineState> pso;
         HRESULT hr = E_FAIL;
@@ -963,12 +965,22 @@ namespace conduit::d3d12 {
             return {};
         }
 
+        shader_rec* hs = shaders_.get(desc.tessellation_control);
+        shader_rec* dsShader = shaders_.get(desc.tessellation_evaluation);
+        if (!valid_tessellation(desc, caps_.limits.max_patch_control_points) ||
+            (uses_tessellation(desc) && (!hs || !dsShader || hs->stage != shader_stage::tessellation_control ||
+                                        dsShader->stage != shader_stage::tessellation_evaluation))) {
+            report_error("CreateGraphicsPipeline: invalid or unsupported tessellation stages/patch size");
+            return {};
+        }
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = layout->root_signature.get();
         pd.VS = {vs->code->data(), vs->code->size()};
         if (fs)
             pd.PS = {fs->code->data(), fs->code->size()};
 
+        if (hs) pd.HS = {hs->code->data(), hs->code->size()};
+        if (dsShader) pd.DS = {dsShader->code->data(), dsShader->code->size()};
         pd.BlendState.AlphaToCoverageEnable = desc.blend.alpha_to_coverage;
         pd.BlendState.IndependentBlendEnable = TRUE;
         for (uint32_t i = 0; i < max_color_targets; i++) {
@@ -1036,6 +1048,12 @@ namespace conduit::d3d12 {
         uint64_t key = fnv(vs->code->data(), vs->code->size());
         if (fs)
             key = fnv(fs->code->data(), fs->code->size(), key);
+        if (hs) {
+            const uint32_t patch = desc.patch_control_points;
+            key = fnv(&patch, sizeof(patch), key);
+            key = fnv(hs->code->data(), hs->code->size(), key);
+            key = fnv(dsShader->code->data(), dsShader->code->size(), key);
+        }
         key = fnv(&pd.BlendState, sizeof(pd.BlendState), key);
         key = fnv(&pd.RasterizerState, sizeof(pd.RasterizerState), key);
         key = fnv(&pd.DepthStencilState, sizeof(pd.DepthStencilState), key);
@@ -1055,7 +1073,10 @@ namespace conduit::d3d12 {
         pipeline_rec rec;
         rec.root_signature = layout->root_signature;
         rec.layout_handle = desc.layout;
-        rec.topology = to_d3d(desc.topology);
+        rec.topology = desc.topology == topology::patch_list
+                           ? static_cast<D3D_PRIMITIVE_TOPOLOGY>(D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST +
+                                                                desc.patch_control_points - 1)
+                           : to_d3d(desc.topology);
         for (uint32_t i = 0; i < desc.stream_count; i++)
             rec.strides[i] = desc.streams[i].stride;
         rec.stream_count = desc.stream_count;
@@ -1069,6 +1090,8 @@ namespace conduit::d3d12 {
             job->vs = vs->code;
             if (fs)
                 job->ps = fs->code;
+            if (hs) job->hs = hs->code;
+            if (dsShader) job->ds = dsShader->code;
             for (uint32_t i = 0; i < desc.attribute_count; i++)
                 job->elements[i] = elements[i];
             job->attribute_count = desc.attribute_count;

@@ -77,6 +77,7 @@ namespace conduit {
         bool subgroup_ops = false;
         bool mesh_shaders = false;
         bool geometry_shaders = false;
+        // Adapter capability only; not a guarantee of acceleration-structure or ray-dispatch API support.
         bool ray_tracing = false;
         bool variable_rate_shading = false;
         bool cooperative_vector = false;
@@ -104,6 +105,7 @@ namespace conduit {
         // Fully populated, fixed-size sampled texture arrays may be indexed
         // nonuniformly even without runtime arrays or partially bound descriptors.
         bool nonuniform_sampled_textures = false;
+        bool tessellation_shaders = false;
     };
 
     struct device_limits {
@@ -125,6 +127,7 @@ namespace conduit {
         float max_anisotropy = 1.0f;
         float timestamp_period_ns = 1.0f;
         uint32_t max_indirect_draw_count = UINT32_MAX;
+        uint32_t max_patch_control_points = 0;
         // Dedicated copy queue image transfer granularity, in texels for
         // uncompressed formats and in blocks for compressed formats.
         // Zero means only whole subresources are supported.

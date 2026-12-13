@@ -4,6 +4,9 @@ function(conduit_test name)
     target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src")
 endfunction()
 
+conduit_test(tessellation_policy_test)
+add_test(NAME tessellation_policy_test COMMAND tessellation_policy_test)
+
 conduit_test(uwp_presentation_policy_test)
 add_test(NAME uwp_presentation_policy_test COMMAND uwp_presentation_policy_test)
 

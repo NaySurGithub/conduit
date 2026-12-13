@@ -192,7 +192,7 @@ def program_targets(program, source, targets):
     return [t for t in targets if t in allowed]
 
 
-def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), workers=None):
+def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), workers=None, optional_variants=()):
     packer = Packer(slangc, dirs, cache, env)
     plan = []
     restricted = set()
@@ -210,7 +210,8 @@ def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), 
     # the targets that support their additional capabilities.
     by_name = {p.stem: (p, stages, selected) for p, _, stages, selected, _ in plan}
     names = set(by_name)
-    for base, suffix, define, allowed in variants:
+    optional_names = {base + suffix for base, suffix, _, _ in optional_variants}
+    for base, suffix, define, allowed in (*variants, *optional_variants):
         if base not in by_name:
             if base in restricted:
                 continue
@@ -251,7 +252,33 @@ def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), 
                     job = (program, stage, target, define)
                     if job not in compiled_jobs:
                         compiled_jobs[job] = pool.submit(packer.compile, *job)
-        compiled = {job: future.result() for job, future in compiled_jobs.items()}
+        # Experimental variants can omit an unsupported target without hiding
+        # failures of any mandatory program. Only publish complete stage sets.
+        compiled = {}
+        complete = []
+        for program, name, stages, selected, define in plan:
+            try:
+                reflected[(program, define)].result()
+            except RuntimeError as exc:
+                if name not in optional_names:
+                    raise
+                print(f'warning: skipping optional shader {name}: {exc}', file=sys.stderr)
+                continue
+            good_targets = []
+            for target in selected:
+                try:
+                    blobs = {job: compiled_jobs[job].result()
+                             for stage in stages for job in [(program, stage, target, define)]}
+                except RuntimeError as exc:
+                    if name not in optional_names:
+                        raise
+                    print(f'warning: skipping optional shader {name} / {target}: {exc}', file=sys.stderr)
+                    continue
+                compiled.update(blobs)
+                good_targets.append(target)
+            if good_targets:
+                complete.append((program, name, stages, good_targets, define))
+        plan = complete
 
     data = bytearray()
     index = bytearray()
@@ -303,6 +330,8 @@ def main():
     parser.add_argument('--jobs', type=int, help='maximum simultaneous Slang subprocesses')
     parser.add_argument('--variant', action='append', default=[], type=parse_variant,
                         help='append PROGRAM:SUFFIX:DEFINE:TARGETS variant (comma-separated targets)')
+    parser.add_argument('--optional-variant', action='append', default=[], type=parse_variant,
+                        help='append experimental variant, warning and omitting targets that fail compilation')
     parser.add_argument('--library-path', help='directory with libdxcompiler/libdxil for dxil output')
     parser.add_argument('-o', dest='output', type=Path, required=True)
     parser.add_argument('programs', nargs='+', type=Path)
@@ -316,7 +345,7 @@ def main():
     for item in args.programs:
         programs += sorted(item.glob('*.slang')) if item.is_dir() else [item]
     targets = args.targets.split(',')
-    build(args.slangc, args.dirs, programs, targets, args.cache, args.output, env, json.loads(args.slots.read_text()), args.variant, args.jobs)
+    build(args.slangc, args.dirs, programs, targets, args.cache, args.output, env, json.loads(args.slots.read_text()), args.variant, args.jobs, args.optional_variant)
     print(f'packed {len(programs)} programs x {len(targets)} targets -> {args.output} ({args.output.stat().st_size} bytes)')
 
 

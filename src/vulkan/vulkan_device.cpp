@@ -296,6 +296,7 @@ namespace conduit::vk {
         ef.fillModeNonSolid = sf.fillModeNonSolid;
         ef.depthClamp = sf.depthClamp;
         ef.geometryShader = sf.geometryShader;
+        ef.tessellationShader = sf.tessellationShader;
         ef.depthBiasClamp = sf.depthBiasClamp;
         ef.shaderInt64 = sf.shaderInt64;
         ef.shaderFloat64 = sf.shaderFloat64;
@@ -545,6 +546,9 @@ namespace conduit::vk {
             caps_.features.async_compute && caps_.features.dedicated_copy_queue && queues_[1].queue != queues_[2].queue;
         caps_.features.mesh_shaders = phys_.has("VK_EXT_mesh_shader");
         caps_.features.geometry_shaders = sup2.features.geometryShader != VK_FALSE;
+        caps_.features.tessellation_shaders = ef.tessellationShader != VK_FALSE;
+        caps_.limits.max_patch_control_points = caps_.features.tessellation_shaders
+                                                    ? phys_.props.limits.maxTessellationPatchSize : 0;
         caps_.features.work_graphs = phys_.has("VK_AMDX_shader_enqueue");
         caps_.features.gpu_driven = caps_.features.multi_draw_indirect && caps_.features.draw_indirect_count;
         caps_.features.ray_tracing = phys_.has("VK_KHR_ray_query") && phys_.has("VK_KHR_acceleration_structure");
@@ -1079,6 +1083,8 @@ namespace conduit::vk {
             b.binding = e.binding;
             b.descriptorCount = (std::max)(1u, e.count);
             b.stageFlags = to_vk(e.stages);
+            if (!caps_.features.tessellation_shaders)
+                b.stageFlags &= ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
             switch (e.type) {
             case binding_type::uniform_buffer:
                 b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -1354,6 +1360,8 @@ namespace conduit::vk {
         li.pSetLayouts = sets.data();
         if (desc.push_constant_bytes) {
             pcr.stageFlags = to_vk(desc.push_constant_stages);
+            if (!caps_.features.tessellation_shaders)
+                pcr.stageFlags &= ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
             pcr.size = desc.push_constant_bytes;
             li.pushConstantRangeCount = 1;
             li.pPushConstantRanges = &pcr;
@@ -1373,12 +1381,13 @@ namespace conduit::vk {
     }
 
     struct device::pipeline_job {
-        std::string name, vs_entry, fs_entry, gs_entry;
-        VkPipelineShaderStageCreateInfo stages[3]{};
+        std::string name, vs_entry, fs_entry, gs_entry, tc_entry, te_entry;
+        VkPipelineShaderStageCreateInfo stages[5]{};
         VkVertexInputBindingDescription bindings[max_vertex_streams]{};
         VkVertexInputAttributeDescription attrs[max_vertex_attributes]{};
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+        VkPipelineTessellationStateCreateInfo tess{VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO};
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
         VkPipelineRasterizationDepthClipStateCreateInfoEXT clip{
             VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT};
@@ -1392,7 +1401,7 @@ namespace conduit::vk {
         VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
         std::shared_ptr<pipeline_build> build;
-        std::array<shared_vk<VkShaderModule>, 3> modules;
+        std::array<shared_vk<VkShaderModule>, 5> modules;
         shared_vk<VkPipelineLayout> layout;
     };
 
@@ -1470,6 +1479,14 @@ namespace conduit::vk {
             report_error("CreateGraphicsPipeline: missing layout or vertex shader");
             return {};
         }
+        shader_rec* tc = shaders_.get(desc.tessellation_control);
+        shader_rec* te = shaders_.get(desc.tessellation_evaluation);
+        if (!valid_tessellation(desc, caps_.limits.max_patch_control_points) ||
+            (uses_tessellation(desc) && (!tc || !te || tc->stage != shader_stage::tessellation_control ||
+                                        te->stage != shader_stage::tessellation_evaluation))) {
+            report_error("CreateGraphicsPipeline: invalid or unsupported tessellation stages/patch size");
+            return {};
+        }
         auto job = std::make_shared<pipeline_job>();
         job->name = desc.name ? desc.name : "";
         job->vs_entry = vs->entry;
@@ -1486,6 +1503,16 @@ namespace conduit::vk {
                                  *vs->module,
                                  job->vs_entry.c_str(),
                                  nullptr};
+        if (tc && te) {
+            job->tc_entry = tc->entry;
+            job->te_entry = te->entry;
+            stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                                     VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, *tc->module,
+                                     job->tc_entry.c_str(), nullptr};
+            stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                                     VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, *te->module,
+                                     job->te_entry.c_str(), nullptr};
+        }
         if (gs)
             stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                      nullptr,
@@ -1531,6 +1558,10 @@ namespace conduit::vk {
             break;
         case topology::point_list:
             ia.topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+            break;
+        case topology::patch_list:
+            ia.topology = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST;
+            job->tess.patchControlPoints = desc.patch_control_points;
             break;
         }
 
@@ -1642,6 +1673,7 @@ namespace conduit::vk {
         pi.pStages = stages;
         pi.pVertexInputState = &vi;
         pi.pInputAssemblyState = &ia;
+        if (tc && te) pi.pTessellationState = &job->tess;
         pi.pViewportState = &vp;
         pi.pRasterizationState = &rs;
         pi.pMultisampleState = &ms;
@@ -1649,7 +1681,8 @@ namespace conduit::vk {
         pi.pColorBlendState = &cb;
         pi.pDynamicState = &dyn;
         pi.layout = layout->layout;
-        job->modules = {vs->module, gs ? gs->module : nullptr, fs ? fs->module : nullptr};
+        job->modules = {vs->module, gs ? gs->module : nullptr, fs ? fs->module : nullptr,
+                        tc ? tc->module : nullptr, te ? te->module : nullptr};
         job->layout = layout->owner;
 
         pipeline_rec rec;

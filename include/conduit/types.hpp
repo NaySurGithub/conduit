@@ -133,8 +133,10 @@ namespace conduit {
         fragment = 2,
         compute = 4,
         geometry = 8,
-        all_graphics = vertex | fragment | geometry,
-        all = vertex | fragment | compute | geometry
+        tessellation_control = 16,
+        tessellation_evaluation = 32,
+        all_graphics = vertex | fragment | geometry | tessellation_control | tessellation_evaluation,
+        all = vertex | fragment | compute | geometry | tessellation_control | tessellation_evaluation
     };
     constexpr shader_stage operator|(shader_stage a, shader_stage b) {
         return static_cast<shader_stage>(static_cast<uint8_t>(a) | static_cast<uint8_t>(b));
@@ -333,7 +335,7 @@ namespace conduit {
         uint32_t offset = 0;
     };
 
-    enum class topology : uint8_t { triangle_list, triangle_strip, line_list, point_list };
+    enum class topology : uint8_t { triangle_list, triangle_strip, line_list, point_list, patch_list };
     enum class cull_mode : uint8_t { none, back, front };
     enum class front_face : uint8_t { counter_clockwise, clockwise };
 
@@ -433,7 +435,23 @@ namespace conduit {
         format depth_format = format::unknown;
         uint32_t samples = 1;
         const char* name = nullptr;
+        // Native stage bytecode supplied by the caller. Patch size is the
+        // input control point count, not the hull shader's output count.
+        shader_handle tessellation_control;
+        shader_handle tessellation_evaluation;
+        uint32_t patch_control_points = 0;
     };
+
+    constexpr bool uses_tessellation(const graphics_pipeline_desc& d) {
+        return d.topology == topology::patch_list || d.tessellation_control || d.tessellation_evaluation ||
+               d.patch_control_points != 0;
+    }
+
+    constexpr bool valid_tessellation(const graphics_pipeline_desc& d, uint32_t max_patch_size) {
+        return !uses_tessellation(d) ||
+               (d.topology == topology::patch_list && d.tessellation_control && d.tessellation_evaluation &&
+                d.patch_control_points > 0 && d.patch_control_points <= max_patch_size);
+    }
 
     struct compute_pipeline_desc {
         shader_handle compute;

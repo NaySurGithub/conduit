@@ -850,6 +850,10 @@ namespace conduit::d3d11 {
     }
 
     pipeline_handle device::create_graphics_pipeline(const graphics_pipeline_desc& desc) {
+        if (uses_tessellation(desc)) {
+            report_error("CreateGraphicsPipeline: tessellation is not implemented on this backend");
+            return {};
+        }
         const shader* vs = shaders_.get(desc.vertex);
         const shader* ps = shaders_.get(desc.fragment);
         const pipeline_layout* layout = pipeline_layouts_.get(desc.layout);

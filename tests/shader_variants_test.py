@@ -75,6 +75,33 @@ class Variants(unittest.TestCase):
             with self.assertRaises(ValueError):
                 packer.build("mock", [], sources, ["spirv"], None, output, {}, {}, [("missing", "_v", "X", ["spirv"])])
 
+    def test_optional_variant(self):
+        class FailingCompiler(Compiler):
+            def compile(self, path, stage, target, define):
+                if define == "EXPERIMENT" and target == "wgsl" and stage == "fragment":
+                    raise RuntimeError("unsupported target")
+                return super().compile(path, stage, target, define)
+            def reflect(self, path, stage, define):
+                if define == "BAD_REFLECTION":
+                    raise RuntimeError("reflection failed")
+                return super().reflect(path, stage, define)
+        with tempfile.TemporaryDirectory() as folder, patch.object(packer, "Packer", FailingCompiler):
+            root = pathlib.Path(folder)
+            source = root / "terrain.slang"
+            source.write_text("void vsMain() {} void fsMain() {}")
+            output = root / "shader.pack"
+            v = packer.parse_variant("terrain:_rt:EXPERIMENT:spirv,wgsl")
+            bad = packer.parse_variant("terrain:_bad:BAD_REFLECTION:spirv,wgsl")
+            packer.build("mock", [], [source], ["spirv", "wgsl"], None, output, {}, {},
+                         optional_variants=[v, bad])
+            result = read_pack(output)
+            self.assertEqual(list(result), ["terrain", "terrain_rt"])
+            self.assertEqual(set(result["terrain"][0]), {0, 4})
+            self.assertEqual(set(result["terrain_rt"][0]), {0})
+            self.assertEqual(set(result["terrain_rt"][1]), {0})
+            with self.assertRaises(RuntimeError):
+                packer.build("mock", [], [source], ["spirv", "wgsl"], None, output, {}, {}, variants=[v])
+
     def test_target_directive(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(packer, "Packer", Compiler):
             root = pathlib.Path(folder)
