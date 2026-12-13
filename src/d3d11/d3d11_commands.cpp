@@ -1,6 +1,7 @@
 #include <conduit/submission.hpp>
 #include "d3d11/d3d11_internal.hpp"
 #include "common/fill_range.hpp"
+#include "common/color_mip_policy.hpp"
 #include "common/fill_pattern.hpp"
 
 #include <algorithm>
@@ -228,6 +229,22 @@ namespace conduit::d3d11 {
         ctx_->ResolveSubresource(d->resource.get(), 0, s->resource.get(), 0, d->formats.view);
     }
 
+    bool cmd_list::generate_mips(texture_handle h) {
+        texture* t = device_.textures_.get(h);
+        if (!t || t->external || in_pass_ || queue_ != queue_type::graphics ||
+            !detail::can_generate_color_mips(t->desc, device_.caps().format_support(t->desc.format)))
+            return false;
+        ID3D11ShaderResourceView* srv = device_.srv_of(*t, {}, t->desc.dim, format::unknown, false);
+        if (!srv)
+            return false;
+        clear_bindings();
+        ctx_->GenerateMips(srv);
+        dirty_sets_ = 0xF;
+        offsets_dirty_ = 0;
+        recorded_ = true;
+        return true;
+    }
+
     void cmd_list::clear_bindings() {
         static ID3D11ShaderResourceView* const null_srvs[max_srv_slots] = {};
         static ID3D11UnorderedAccessView* const null_uavs[8] = {};
@@ -235,6 +252,8 @@ namespace conduit::d3d11 {
             ctx_->VSSetShaderResources(0, bound_srvs_[stage_vertex], null_srvs);
         if (bound_srvs_[stage_pixel])
             ctx_->PSSetShaderResources(0, bound_srvs_[stage_pixel], null_srvs);
+        if (bound_srvs_[stage_geometry])
+            ctx_->GSSetShaderResources(0, bound_srvs_[stage_geometry], null_srvs);
         if (bound_srvs_[stage_compute])
             ctx_->CSSetShaderResources(0, bound_srvs_[stage_compute], null_srvs);
         if (bound_uavs_)
@@ -280,6 +299,12 @@ namespace conduit::d3d11 {
             else
                 ctx_->PSSetConstantBuffers(slot, 1, &cb);
             break;
+        case stage_geometry:
+            if (offset_call)
+                ctx1_->GSSetConstantBuffers1(slot, 1, &cb, &first, &constants);
+            else
+                ctx_->GSSetConstantBuffers(slot, 1, &cb);
+            break;
         default:
             if (offset_call)
                 ctx1_->CSSetConstantBuffers1(slot, 1, &cb, &first, &constants);
@@ -305,6 +330,8 @@ namespace conduit::d3d11 {
             ctx_->VSSetShaderResources(slot, 1, &srv);
         else if (stage == stage_pixel)
             ctx_->PSSetShaderResources(slot, 1, &srv);
+        else if (stage == stage_geometry)
+            ctx_->GSSetShaderResources(slot, 1, &srv);
         else
             ctx_->CSSetShaderResources(slot, 1, &srv);
     }
@@ -325,6 +352,8 @@ namespace conduit::d3d11 {
             ctx_->VSSetSamplers(slot, 1, &state);
         else if (stage == stage_pixel)
             ctx_->PSSetSamplers(slot, 1, &state);
+        else if (stage == stage_geometry)
+            ctx_->GSSetSamplers(slot, 1, &state);
         else
             ctx_->CSSetSamplers(slot, 1, &state);
     }
@@ -334,6 +363,7 @@ namespace conduit::d3d11 {
     void cmd_list::flush_graphics_binds() {
         stage_bound& v = bound_[stage_vertex];
         stage_bound& f = bound_[stage_pixel];
+        stage_bound& g = bound_[stage_geometry];
         if (v.srv_begin < v.srv_end)
             ctx_->VSSetShaderResources(v.srv_begin, v.srv_end - v.srv_begin, v.srvs.data() + v.srv_begin);
         if (f.srv_begin < f.srv_end)
@@ -342,7 +372,11 @@ namespace conduit::d3d11 {
             ctx_->VSSetSamplers(v.sampler_begin, v.sampler_end - v.sampler_begin, v.samplers.data() + v.sampler_begin);
         if (f.sampler_begin < f.sampler_end)
             ctx_->PSSetSamplers(f.sampler_begin, f.sampler_end - f.sampler_begin, f.samplers.data() + f.sampler_begin);
-        for (stage_bound* b : {&v, &f}) {
+        if (g.srv_begin < g.srv_end)
+            ctx_->GSSetShaderResources(g.srv_begin, g.srv_end - g.srv_begin, g.srvs.data() + g.srv_begin);
+        if (g.sampler_begin < g.sampler_end)
+            ctx_->GSSetSamplers(g.sampler_begin, g.sampler_end - g.sampler_begin, g.samplers.data() + g.sampler_begin);
+        for (stage_bound* b : {&v, &f, &g}) {
             b->srv_begin = cached_srvs;
             b->srv_end = 0;
             b->sampler_begin = cached_samplers;
@@ -361,6 +395,8 @@ namespace conduit::d3d11 {
             ctx_->VSSetShader(b.vs = p.vs.get(), nullptr, 0);
         if (all || b.ps != p.ps.get())
             ctx_->PSSetShader(b.ps = p.ps.get(), nullptr, 0);
+        if (all || b.gs != p.gs.get())
+            ctx_->GSSetShader(b.gs = p.gs.get(), nullptr, 0);
         if (all || b.raster != p.raster.get())
             ctx_->RSSetState(b.raster = p.raster.get());
         if (all || b.blend != p.blend.get())
@@ -616,7 +652,7 @@ namespace conduit::d3d11 {
 
     bool cmd_list::bind_sets(const pipeline& p) {
         const uint32_t first = p.compute ? stage_compute : stage_vertex;
-        const uint32_t last = p.compute ? stage_compute : stage_pixel;
+        const uint32_t last = p.compute ? stage_compute : (p.gs ? stage_geometry : stage_pixel);
         for (uint32_t moved = offsets_dirty_ & ~dirty_sets_; moved;) {
             const uint32_t s = static_cast<uint32_t>(std::countr_zero(moved));
             moved &= moved - 1;

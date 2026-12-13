@@ -51,6 +51,9 @@ namespace conduit::d3d12 {
         HRESULT(WINAPI* create_factory2)(UINT, REFIID, void**) = nullptr;
     };
 
+    bool mip_compiler_available();
+    bool mip_format_supported(format fmt, format_use use);
+
     struct instance_state {
         library lib;
         winrt::com_ptr<IDXGIFactory4> factory;
@@ -263,6 +266,7 @@ namespace conduit::d3d12 {
         void copy_texture_to_buffer(buffer_handle dst, texture_handle src,
                                     std::span<const buffer_texture_copy> regions) override;
         void copy_texture(texture_handle dst, texture_handle src, std::span<const texture_copy> regions) override;
+        bool generate_mips(texture_handle texture) override;
         void fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) override;
         void resolve_texture(texture_handle dst, texture_handle src) override;
         void begin_rendering(const rendering_desc& desc) override;
@@ -541,6 +545,12 @@ namespace conduit::d3d12 {
         std::mutex sampler_mutex_;
         std::vector<std::pair<sampler_desc, sampler_handle>> sampler_cache_;
         detail::sampler_table_cache<> sampler_tables_;
+
+        ID3D12PipelineState* mip_pipeline(format fmt);
+        std::mutex mip_mutex_;
+        winrt::com_ptr<ID3D12RootSignature> mip_root_;
+        winrt::com_ptr<ID3DBlob> mip_vs_, mip_color_ps_, mip_depth_ps_;
+        std::unordered_map<format, winrt::com_ptr<ID3D12PipelineState>> mip_pipelines_;
 
         std::mutex signature_mutex_;
         std::unordered_map<uint64_t, winrt::com_ptr<ID3D12CommandSignature>> signatures_;

@@ -2,6 +2,7 @@
 #include "common/command_state.hpp"
 #include "common/reusable_scratch.hpp"
 #include "common/fill_range.hpp"
+#include "common/color_mip_policy.hpp"
 #include "common/fill_pattern.hpp"
 #include "gles/gles_internal.hpp"
 #include "gles/webgl_buffer_policy.hpp"
@@ -35,6 +36,7 @@ namespace conduit::gles {
             op_buffer_to_texture,
             op_texture_to_buffer,
             op_copy_texture,
+            op_generate_mips,
             op_fill_buffer,
             op_resolve_texture,
             op_begin_rendering,
@@ -184,6 +186,7 @@ namespace conduit::gles {
     void cmd_list::begin(queue_type queue) {
         queue_ = queue;
         last_op_ = UINT16_MAX;
+        recording_pass_ = false;
         if (stream_.capacity() == 0)
             stream_ = device_.take_stream();
         stream_.clear();
@@ -240,6 +243,15 @@ namespace conduit::gles {
              regions.size_bytes());
     }
 
+    bool cmd_list::generate_mips(texture_handle h) {
+        const auto* desc = device_.get_desc(h);
+        if (!desc || recording_pass_ || queue_ != queue_type::graphics ||
+            !detail::can_generate_color_mips(*desc, device_.caps().format_support(desc->format)))
+            return false;
+        emit(op_generate_mips, h);
+        return true;
+    }
+
     void cmd_list::fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) {
         emit(op_fill_buffer, p_fill{dst, offset, size, value});
     }
@@ -249,10 +261,12 @@ namespace conduit::gles {
     }
 
     void cmd_list::begin_rendering(const rendering_desc& desc) {
+        recording_pass_ = true;
         emit(op_begin_rendering, p_begin{desc});
     }
 
     void cmd_list::end_rendering() {
+        recording_pass_ = false;
         emit_op(op_end_rendering);
     }
 
@@ -559,6 +573,9 @@ namespace conduit::gles {
                     copy_texture(a, regions_at<texture_copy>(p + bytes, a.count));
                     break;
                 }
+                case op_generate_mips:
+                    generate_mips(take<texture_handle>(p, bytes));
+                    break;
                 case op_fill_buffer:
                     fill_buffer(take<p_fill>(p, bytes));
                     break;
@@ -1015,6 +1032,26 @@ namespace conduit::gles {
                         GL_NEAREST);
                 }
                 detach_scratch();
+            }
+
+            void generate_mips(texture_handle h) {
+                texture* t = dev_.texture_of(h);
+                if (!t || t->renderbuffer || in_pass_) {
+                    dev_.report_once("generate_mips requires a sampled color texture outside rendering");
+                    return;
+                }
+                dev_.use_texture(dev_.scratch_unit(), t->target, t->gl);
+                // Sampled views may temporarily narrow the texture's level range.
+                // Generate the full chain, then restore exactly that range.
+                if (t->base_level != 0)
+                    gl_.glTexParameteri(t->target, GL_TEXTURE_BASE_LEVEL, 0);
+                if (t->max_level != t->levels - 1)
+                    gl_.glTexParameteri(t->target, GL_TEXTURE_MAX_LEVEL, t->levels - 1);
+                gl_.glGenerateMipmap(t->target);
+                if (t->base_level != 0)
+                    gl_.glTexParameteri(t->target, GL_TEXTURE_BASE_LEVEL, t->base_level);
+                if (t->max_level != t->levels - 1)
+                    gl_.glTexParameteri(t->target, GL_TEXTURE_MAX_LEVEL, t->max_level);
             }
 
             void resolve(texture_handle dst, texture_handle src) {

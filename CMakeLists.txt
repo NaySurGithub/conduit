@@ -111,6 +111,7 @@ if(CONDUIT_D3D12)
         src/d3d12/d3d12_instance.cpp
         src/d3d12/d3d12_device.cpp
         src/d3d12/d3d12_commands.cpp
+        src/d3d12/d3d12_mips.cpp
         src/d3d12/d3d12_swapchain.cpp
         src/d3d12/d3d12ma_impl.cpp)
     if(NOT MSVC)
@@ -180,7 +181,7 @@ if(CONDUIT_UWP)
     target_compile_definitions(conduit PUBLIC CONDUIT_HAS_UWP=1
         WINAPI_FAMILY=WINAPI_FAMILY_APP _WIN32_WINNT=0x0A00)
     # Unlike the desktop backend, AppContainer code uses imported OS entry points.
-    target_link_libraries(conduit PUBLIC d3d12 dxgi windowsapp runtimeobject)
+    target_link_libraries(conduit PUBLIC d3d12 dxgi windowsapp runtimeobject d3dcompiler)
 endif()
 target_include_directories(conduit
     PUBLIC

@@ -351,6 +351,7 @@ namespace conduit::d3d12 {
         device_limits& l = caps_.limits;
         // Feature level 12 includes hull and domain shaders (1..32 control points).
         f.tessellation_shaders = true;
+        f.geometry_shaders = true;
         l.max_patch_control_points = 32;
         D3D12_FEATURE_DATA_D3D12_OPTIONS o{};
         device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof(o));
@@ -435,6 +436,7 @@ namespace conduit::d3d12 {
                 l.max_msaa_samples = samples;
         }
 
+        const bool can_generate_mips = mip_compiler_available();
         for (size_t i = 1; i < static_cast<size_t>(format::count); i++) {
             const format_map fm = map_format(static_cast<format>(i));
             D3D12_FEATURE_DATA_FORMAT_SUPPORT fs{fm.dsv != DXGI_FORMAT_UNKNOWN ? fm.dsv : fm.view};
@@ -462,6 +464,8 @@ namespace conduit::d3d12 {
                 use = use | format_use::depth_target | format_use::msaa;
             if (fs.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)
                 use = use | format_use::storage;
+            if (can_generate_mips && mip_format_supported(static_cast<format>(i), use))
+                use = use | format_use::mip_blit;
             caps_.formats[i] = use;
         }
     }

@@ -69,6 +69,7 @@
     X(glCompressedTexSubImage2D)                                                                                       \
     X(glCompressedTexSubImage3D)                                                                                       \
     X(glTexParameteri)                                                                                                 \
+    X(glGenerateMipmap)                                                                                                 \
     X(glGenSamplers)                                                                                                   \
     X(glDeleteSamplers)                                                                                                \
     X(glBindSampler)                                                                                                   \

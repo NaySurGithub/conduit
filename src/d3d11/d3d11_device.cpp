@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include "d3d11/d3d11_internal.hpp"
+#include "common/color_mip_policy.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -151,6 +152,7 @@ namespace conduit::d3d11 {
 
         device_features& f = caps_.features;
         f.sampler_anisotropy = true;
+        f.geometry_shaders = device_->GetFeatureLevel() >= D3D_FEATURE_LEVEL_10_0;
         f.texture_compression_bc = true;
         f.depth_clip_control = true;
         f.draw_indirect_first_instance = true;
@@ -195,6 +197,8 @@ namespace conduit::d3d11 {
                 if (d & D3D11_FORMAT_SUPPORT_MULTISAMPLE_RENDERTARGET)
                     use = use | format_use::msaa;
             }
+            if ((s & D3D11_FORMAT_SUPPORT_MIP_AUTOGEN) && detail::color_mip_format(use))
+                use = use | format_use::mip_blit;
             caps_.formats[i] = use;
         }
     }
@@ -278,6 +282,8 @@ namespace conduit::d3d11 {
         if (has(desc.usage, texture_usage::storage))
             bind |= D3D11_BIND_UNORDERED_ACCESS;
 
+        const UINT mip_flags = detail::can_generate_color_mips(t.desc, caps_.format_support(desc.format))
+                                   ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0;
         if (desc.dim == texture_dim::tex3d) {
             D3D11_TEXTURE3D_DESC td{};
             td.Width = desc.width;
@@ -287,6 +293,7 @@ namespace conduit::d3d11 {
             td.Format = fm.resource;
             td.Usage = D3D11_USAGE_DEFAULT;
             td.BindFlags = bind;
+            td.MiscFlags = mip_flags;
             winrt::com_ptr<ID3D11Texture3D> tex;
             if (FAILED(device_->CreateTexture3D(&td, nullptr, tex.put())))
                 return {};
@@ -301,7 +308,7 @@ namespace conduit::d3d11 {
             td.SampleDesc.Count = t.desc.samples;
             td.Usage = D3D11_USAGE_DEFAULT;
             td.BindFlags = bind;
-            td.MiscFlags = desc.dim == texture_dim::cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0;
+            td.MiscFlags = mip_flags | (desc.dim == texture_dim::cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0);
             winrt::com_ptr<ID3D11Texture2D> tex;
             if (FAILED(device_->CreateTexture2D(&td, nullptr, tex.put())))
                 return {};
@@ -788,6 +795,12 @@ namespace conduit::d3d11 {
         };
         std::vector<edit> edits;
         for (const shader_resource* r : resources) {
+            // This backend only binds UAVs to compute. Reject unsupported graphics writes
+            // instead of compiling a program that executes with missing resources.
+            if (r->register_class == 'u' && stage_index != stage_compute) {
+                error = "D3D11 graphics UAV bindings are not implemented";
+                return false;
+            }
             const int ci = class_index(r->register_class);
             if (next[ci] >= limits[ci]) {
                 error = std::string("too many '") + r->register_class + "' registers in " + sh.entry;
@@ -823,7 +836,10 @@ namespace conduit::d3d11 {
         for (const edit& e : edits)
             patched.replace(e.begin, e.end - e.begin, e.text);
 
-        const char* profile = stage_index == stage_vertex ? "vs_5_0" : stage_index == stage_pixel ? "ps_5_0" : "cs_5_0";
+        const char* profile = stage_index == stage_vertex ? "vs_5_0"
+                              : stage_index == stage_pixel ? "ps_5_0"
+                              : stage_index == stage_geometry ? "gs_5_0"
+                                                              : "cs_5_0";
         const std::string key = std::string(profile) + '|' + sh.entry + '|' + patched;
         {
             std::lock_guard lock(shader_cache_mutex_);
@@ -857,15 +873,19 @@ namespace conduit::d3d11 {
         const shader* vs = shaders_.get(desc.vertex);
         const shader* ps = shaders_.get(desc.fragment);
         const pipeline_layout* layout = pipeline_layouts_.get(desc.layout);
-        if (!vs || !layout) {
-            report_error("CreateGraphicsPipeline: missing shader or layout");
+        const shader* gs = shaders_.get(desc.geometry);
+        if (!vs || vs->stage != shader_stage::vertex || !layout ||
+            (desc.fragment && (!ps || ps->stage != shader_stage::fragment)) ||
+            (desc.geometry && (!gs || gs->stage != shader_stage::geometry || !caps_.features.geometry_shaders))) {
+            report_error("CreateGraphicsPipeline: missing or incompatible shader or layout");
             return {};
         }
         pipeline p;
         std::string error;
-        winrt::com_ptr<ID3DBlob> vs_blob, ps_blob;
+        winrt::com_ptr<ID3DBlob> vs_blob, ps_blob, gs_blob;
         if (!compile_stage(*vs, layout->desc, stage_vertex, p.stages[stage_vertex], vs_blob, error) ||
-            (ps && !compile_stage(*ps, layout->desc, stage_pixel, p.stages[stage_pixel], ps_blob, error))) {
+            (ps && !compile_stage(*ps, layout->desc, stage_pixel, p.stages[stage_pixel], ps_blob, error)) ||
+            (gs && !compile_stage(*gs, layout->desc, stage_geometry, p.stages[stage_geometry], gs_blob, error))) {
             report_error(std::string("shader compile failed (") + (desc.name ? desc.name : "?") + "): " + error);
             return {};
         }
@@ -874,6 +894,10 @@ namespace conduit::d3d11 {
             return {};
         if (ps_blob && FAILED(device_->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), nullptr,
                                                          p.ps.put())))
+            return {};
+
+        if (gs_blob && FAILED(device_->CreateGeometryShader(gs_blob->GetBufferPointer(), gs_blob->GetBufferSize(),
+                                                            nullptr, p.gs.put())))
             return {};
 
         std::array<D3D11_INPUT_ELEMENT_DESC, max_vertex_attributes> elements{};

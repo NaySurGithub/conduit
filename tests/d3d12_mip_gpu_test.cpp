@@ -1,0 +1,96 @@
+#include <conduit/device.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+using namespace conduit;
+
+static bool check(device& dev, format fmt, bool depth) {
+    if (!has(dev.caps().format_support(fmt), format_use::mip_blit)) return false;
+    texture_desc td;
+    td.width = td.height = 8;
+    td.mips = 4;
+    td.format = fmt;
+    const auto targetState = depth ? state::depth_write : state::color_target;
+    td.usage = texture_usage::sampled | texture_usage::copy_src | texture_usage::copy_dst |
+               (depth ? texture_usage::depth_target : texture_usage::color_target);
+    const auto tex = dev.create_texture(td);
+    const uint32_t pitch = std::max(256u, dev.caps().limits.copy_row_pitch_alignment);
+    buffer_desc bd;
+    bd.size = pitch;
+    bd.memory = memory_class::readback;
+    bd.usage = buffer_usage::copy_dst;
+    const auto readback = dev.create_buffer(bd);
+    if (!tex || !readback) return false;
+    dev.begin_frame();
+    auto* list = dev.acquire_command_list(queue_type::graphics);
+    if (!list) return false;
+    list->barrier(texture_barrier{tex, state::undefined, state::copy_dst, {}});
+    list->barrier(texture_barrier{tex, state::copy_dst, targetState, {0, 1, 0, 1}});
+    rendering_desc rd;
+    if (depth) {
+        rd.depth.texture = tex;
+        rd.depth.load = load_op::clear;
+        rd.depth.clear_depth = 0.375f;
+    } else {
+        rd.color_count = 1;
+        rd.colors[0].texture = tex;
+        rd.colors[0].load = load_op::clear;
+        rd.colors[0].clear = {0.25f, 0.5f, 0.75f, 1.0f};
+    }
+    list->begin_rendering(rd);
+    list->end_rendering();
+    list->barrier(texture_barrier{tex, targetState, state::copy_dst, {0, 1, 0, 1}});
+    const bool generated = list->generate_mips(tex);
+    if (generated) {
+        list->barrier(texture_barrier{tex, state::copy_dst, state::copy_src, {3, 1, 0, 1}});
+        buffer_texture_copy copy;
+        copy.mip = 3;
+        copy.width = copy.height = 1;
+        copy.buffer_row_pitch = pitch;
+        list->copy_texture_to_buffer(readback, tex, std::span(&copy, 1));
+    }
+    dev.submit(queue_type::graphics, list);
+    dev.end_frame();
+    dev.wait_idle();
+    dev.invalidate(readback, 0, pitch);
+    const auto* bytes = dev.map(readback);
+    bool ok = false;
+    if (generated && bytes) {
+        if (depth) {
+            float value;
+            std::memcpy(&value, bytes, sizeof(value));
+            ok = std::abs(value - 0.375f) < 0.0001f;
+        } else {
+            ok = std::abs(int(bytes[0]) - 64) <= 1 && std::abs(int(bytes[1]) - 128) <= 1 &&
+                 std::abs(int(bytes[2]) - 191) <= 1 && bytes[3] == 255;
+        }
+    }
+    dev.destroy(tex);
+    dev.destroy(readback);
+    return ok;
+}
+int main(int argc, char** argv) {
+    const bool strict = std::getenv("CONDUIT_REQUIRE_NATIVE_GPU") != nullptr;
+    instance_options io;
+    io.validation = true;
+    const api backend = argc > 1 ? api_from_id(argv[1]) : api::d3d12;
+    auto inst = create_instance(backend, io);
+    if (!inst) return strict ? 1 : 77;
+    device_options opts;
+    opts.validation = true;
+    bool found = false;
+    for (const auto& a : inst->adapters()) {
+        if (a.usable) { opts.adapter_index = a.index; found = true; break; }
+    }
+    if (!found) return strict ? 1 : 77;
+    auto dev = inst->create_device(opts);
+    if (!dev || !check(*dev, format::rgba8_unorm, false) || (backend == api::d3d12 && !check(*dev, format::d32_float, true))) {
+        std::fprintf(stderr, "Native mip generation/readback failed: %s\n", dev ? dev->debug_report().c_str() : "no device");
+        return 1;
+    }
+    std::puts(backend == api::d3d12 ? "Color and depth mip generation/readback passed"
+                                    : "Color mip generation/readback passed");
+}

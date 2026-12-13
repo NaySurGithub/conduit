@@ -137,12 +137,13 @@ namespace conduit::d3d11 {
         uint32_t dynamic_index = ~0u;
     };
 
-    enum stage_index : uint32_t { stage_vertex = 0, stage_pixel = 1, stage_compute = 2 };
+    enum stage_index : uint32_t { stage_vertex, stage_pixel, stage_geometry, stage_compute, stage_count };
 
     struct pipeline {
         bool compute = false;
         winrt::com_ptr<ID3D11VertexShader> vs;
         winrt::com_ptr<ID3D11PixelShader> ps;
+        winrt::com_ptr<ID3D11GeometryShader> gs;
         winrt::com_ptr<ID3D11ComputeShader> cs;
         winrt::com_ptr<ID3D11InputLayout> input_layout;
         winrt::com_ptr<ID3D11RasterizerState> raster;
@@ -154,7 +155,7 @@ namespace conduit::d3d11 {
         uint32_t per_vertex = 0;
         // the vertex shader reads SV_VertexID, which a moved start vertex would change
         bool vertex_id = false;
-        std::array<std::vector<stage_slot>, 3> stages;
+        std::array<std::vector<stage_slot>, stage_count> stages;
     };
 
     struct query {
@@ -192,6 +193,7 @@ namespace conduit::d3d11 {
         void copy_texture(texture_handle dst, texture_handle src, std::span<const texture_copy> regions) override;
         void fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) override;
         void resolve_texture(texture_handle dst, texture_handle src) override;
+        bool generate_mips(texture_handle texture) override;
         void begin_rendering(const rendering_desc& desc) override;
         void end_rendering() override;
         void set_pipeline(pipeline_handle pipeline) override;
@@ -302,12 +304,13 @@ namespace conduit::d3d11 {
             uint32_t srv_begin = cached_srvs, srv_end = 0;
             uint32_t sampler_begin = cached_samplers, sampler_end = 0;
         };
-        std::array<stage_bound, 3> bound_{};
+        std::array<stage_bound, stage_count> bound_{};
         struct state_bound {
             ID3D11InputLayout* input_layout = nullptr;
             D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
             ID3D11VertexShader* vs = nullptr;
             ID3D11PixelShader* ps = nullptr;
+            ID3D11GeometryShader* gs = nullptr;
             ID3D11ComputeShader* cs = nullptr;
             ID3D11RasterizerState* raster = nullptr;
             ID3D11BlendState* blend = nullptr;
@@ -327,20 +330,20 @@ namespace conduit::d3d11 {
         uint32_t stencil_ref_ = 0;
         uint32_t pass_width_ = 0, pass_height_ = 0;
         bool in_pass_ = false;
-        std::array<uint32_t, 3> bound_srvs_{};
+        std::array<uint32_t, stage_count> bound_srvs_{};
         uint32_t bound_uavs_ = 0;
         struct resolve {
             texture_handle dst, src;
         };
         std::vector<resolve> resolves_;
-        winrt::com_ptr<ID3D11Buffer> mirrors_[3][14];
+        winrt::com_ptr<ID3D11Buffer> mirrors_[stage_count][14];
         struct upload_mirror {
             winrt::com_ptr<ID3D11Buffer> buffer;
             UINT bytes = 0;
             bool valid = false;
             std::vector<uint8_t> last;
         };
-        upload_mirror upload_mirrors_[3][14];
+        upload_mirror upload_mirrors_[stage_count][14];
     };
 
     class device final : public conduit::device {

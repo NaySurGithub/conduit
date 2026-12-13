@@ -1,4 +1,5 @@
 #include "gles/gles_internal.hpp"
+#include "common/color_mip_policy.hpp"
 #include "gles/tessellation_policy.hpp"
 #include "gles/webgl_buffer_policy.hpp"
 
@@ -326,6 +327,8 @@ namespace conduit::gles {
                      fmt == format::rgba32_float || fmt == format::r32_uint || fmt == format::rgba32_uint))
                     use = use | format_use::storage;
             }
+            if (detail::color_mip_format(use))
+                use = use | format_use::mip_blit;
             caps_.formats[i] = use;
         }
     }

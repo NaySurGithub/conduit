@@ -823,7 +823,7 @@ namespace conduit::d3d12 {
 
     struct device::pipeline_job {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
-        std::shared_ptr<const std::vector<uint8_t>> vs, ps, hs, ds;
+        std::shared_ptr<const std::vector<uint8_t>> vs, ps, hs, ds, gs;
         std::array<D3D12_INPUT_ELEMENT_DESC, max_vertex_attributes> elements{};
         winrt::com_ptr<ID3D12RootSignature> root;
         std::wstring library_name;
@@ -844,6 +844,7 @@ namespace conduit::d3d12 {
         job.pd.VS = {job.vs->data(), job.vs->size()};
         if (job.ps)
             job.pd.PS = {job.ps->data(), job.ps->size()};
+        if (job.gs) job.pd.GS = {job.gs->data(), job.gs->size()};
         if (job.hs) job.pd.HS = {job.hs->data(), job.hs->size()};
         if (job.ds) job.pd.DS = {job.ds->data(), job.ds->size()};
         job.pd.InputLayout = {job.elements.data(), job.attribute_count};
@@ -966,6 +967,11 @@ namespace conduit::d3d12 {
             return {};
         }
 
+        shader_rec* gs = shaders_.get(desc.geometry);
+        if (desc.geometry && (!gs || gs->stage != shader_stage::geometry || !caps_.features.geometry_shaders)) {
+            report_error("CreateGraphicsPipeline: invalid geometry shader");
+            return {};
+        }
         shader_rec* hs = shaders_.get(desc.tessellation_control);
         shader_rec* dsShader = shaders_.get(desc.tessellation_evaluation);
         if (!valid_tessellation(desc, caps_.limits.max_patch_control_points) ||
@@ -980,6 +986,7 @@ namespace conduit::d3d12 {
         if (fs)
             pd.PS = {fs->code->data(), fs->code->size()};
 
+        if (gs) pd.GS = {gs->code->data(), gs->code->size()};
         if (hs) pd.HS = {hs->code->data(), hs->code->size()};
         if (dsShader) pd.DS = {dsShader->code->data(), dsShader->code->size()};
         pd.BlendState.AlphaToCoverageEnable = desc.blend.alpha_to_coverage;
@@ -1049,6 +1056,11 @@ namespace conduit::d3d12 {
         uint64_t key = fnv(vs->code->data(), vs->code->size());
         if (fs)
             key = fnv(fs->code->data(), fs->code->size(), key);
+        if (gs) {
+            const uint32_t geometryTag = 0x47530001u;
+            key = fnv(&geometryTag, sizeof(geometryTag), key);
+            key = fnv(gs->code->data(), gs->code->size(), key);
+        }
         if (hs) {
             const uint32_t patch = desc.patch_control_points;
             key = fnv(&patch, sizeof(patch), key);
@@ -1091,6 +1103,7 @@ namespace conduit::d3d12 {
             job->vs = vs->code;
             if (fs)
                 job->ps = fs->code;
+            if (gs) job->gs = gs->code;
             if (hs) job->hs = hs->code;
             if (dsShader) job->ds = dsShader->code;
             for (uint32_t i = 0; i < desc.attribute_count; i++)
@@ -1139,7 +1152,7 @@ namespace conduit::d3d12 {
             rec.pso->SetName(widen(desc.name).c_str());
         rec.root_signature = layout->root_signature;
         rec.layout_handle = desc.layout;
-        rec.topology = to_d3d(desc.topology);
+        // Preserve the patch topology selected above, including on synchronous PSO creation.
         for (uint32_t i = 0; i < desc.stream_count; i++)
             rec.strides[i] = desc.streams[i].stride;
         rec.stream_count = desc.stream_count;

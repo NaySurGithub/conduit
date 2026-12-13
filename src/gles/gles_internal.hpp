@@ -258,6 +258,7 @@ namespace conduit::gles {
         void copy_texture(texture_handle dst, texture_handle src, std::span<const texture_copy> regions) override;
         void fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) override;
         void resolve_texture(texture_handle dst, texture_handle src) override;
+        bool generate_mips(texture_handle texture) override;
         void begin_rendering(const rendering_desc& desc) override;
         void end_rendering() override;
         void set_pipeline(pipeline_handle pipeline) override;
@@ -309,6 +310,7 @@ namespace conduit::gles {
         queue_type queue_;
         detail::command_bytes stream_;
         uint16_t last_op_ = UINT16_MAX;
+        bool recording_pass_ = false;
         list_counters counters_;
     };
 
