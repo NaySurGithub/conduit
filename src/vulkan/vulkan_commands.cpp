@@ -103,8 +103,10 @@ namespace conduit::vk {
             if (device_.use_validator_ && (tb.src_queue == tb.dst_queue || queue_ == tb.src_queue))
                 device_.validator_.barrier(tb);
             const bool depth = (tex->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
-            const state_use src = use_of(tb.before, queue_, depth);
-            const state_use dst = use_of(tb.after, queue_, depth);
+            const state_use src = use_of(tb.before, queue_, depth, device_.caps_.features.tessellation_shaders,
+                                         device_.caps_.features.geometry_shaders);
+            const state_use dst = use_of(tb.after, queue_, depth, device_.caps_.features.tessellation_shaders,
+                                         device_.caps_.features.geometry_shaders);
 
             VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
             b.srcStageMask = src.stages;
@@ -149,8 +151,10 @@ namespace conduit::vk {
                 device_.validator_.barrier(bb);
             if (buf->desc.memory == memory_class::upload || buf->desc.memory == memory_class::readback)
                 continue;
-            const state_use src = use_of(bb.before, queue_, false);
-            const state_use dst = use_of(bb.after, queue_, false);
+            const state_use src = use_of(bb.before, queue_, false, device_.caps_.features.tessellation_shaders,
+                                         device_.caps_.features.geometry_shaders);
+            const state_use dst = use_of(bb.after, queue_, false, device_.caps_.features.tessellation_shaders,
+                                         device_.caps_.features.geometry_shaders);
             VkBufferMemoryBarrier2 b{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
             b.srcStageMask = src.stages;
             b.srcAccessMask = src.access;
@@ -193,8 +197,8 @@ namespace conduit::vk {
 
     void cmd_list::uav_barrier(buffer_handle) {
         VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-        constexpr auto shaders = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        const auto shaders = shader_stages(device_.caps_.features.tessellation_shaders,
+                                           device_.caps_.features.geometry_shaders);
         mb.srcStageMask = queue_ == queue_type::graphics ? shaders : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         mb.dstStageMask = mb.srcStageMask | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
         mb.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
@@ -212,8 +216,8 @@ namespace conduit::vk {
         if (!tex)
             return;
         VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-        constexpr auto shaders = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        const auto shaders = shader_stages(device_.caps_.features.tessellation_shaders,
+                                           device_.caps_.features.geometry_shaders);
         b.srcStageMask = b.dstStageMask =
             queue_ == queue_type::graphics ? shaders : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         b.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;

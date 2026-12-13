@@ -131,6 +131,7 @@
     X(glProgramParameteri, void, (GLuint, GLenum, GLint))                                                              \
     X(glMapBufferRange, void*, (GLenum, GLintptr, GLsizeiptr, GLbitfield))                                             \
     X(glUnmapBuffer, GLboolean, (GLenum))                                                                              \
+    X(glPatchParameteri, void, (GLenum, GLint))                                                                          \
     X(glDispatchCompute, void, (GLuint, GLuint, GLuint))                                                               \
     X(glDispatchComputeIndirect, void, (GLintptr))                                                                     \
     X(glDrawElementsIndirect, void, (GLenum, GLenum, const void*))                                                     \
@@ -165,6 +166,21 @@
 #endif
 #ifndef GL_COMPUTE_SHADER
 #define GL_COMPUTE_SHADER 0x91B9
+#endif
+#ifndef GL_TESS_CONTROL_SHADER
+#define GL_TESS_CONTROL_SHADER 0x8E88
+#endif
+#ifndef GL_TESS_EVALUATION_SHADER
+#define GL_TESS_EVALUATION_SHADER 0x8E87
+#endif
+#ifndef GL_PATCHES
+#define GL_PATCHES 0x000E
+#endif
+#ifndef GL_PATCH_VERTICES
+#define GL_PATCH_VERTICES 0x8E72
+#endif
+#ifndef GL_MAX_PATCH_VERTICES
+#define GL_MAX_PATCH_VERTICES 0x8E7D
 #endif
 #ifndef GL_READ_WRITE
 #define GL_READ_WRITE 0x88BA

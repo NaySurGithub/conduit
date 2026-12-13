@@ -6,6 +6,8 @@ endfunction()
 
 conduit_test(tessellation_policy_test)
 add_test(NAME tessellation_policy_test COMMAND tessellation_policy_test)
+conduit_test(gles_tessellation_policy_test)
+add_test(NAME gles_tessellation_policy_test COMMAND gles_tessellation_policy_test)
 
 conduit_test(uwp_presentation_policy_test)
 add_test(NAME uwp_presentation_policy_test COMMAND uwp_presentation_policy_test)
@@ -75,6 +77,33 @@ endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME shader_variants_test COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/shader_variants_test.py")
+
+# Independent native tessellation smoke: only glslangValidator and the selected RHI are needed.
+find_program(CONDUIT_GLSLANG_VALIDATOR glslangValidator
+    HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
+if(CONDUIT_GLSLANG_VALIDATOR AND NOT EMSCRIPTEN AND (CONDUIT_VULKAN OR CONDUIT_GLES))
+    set(tess_dir "${CMAKE_CURRENT_BINARY_DIR}/tessellation_shaders")
+    set(tess_outputs)
+    foreach(stage vert tesc tese frag)
+        set(input "${CMAKE_CURRENT_SOURCE_DIR}/shaders/tessellation/patch.${stage}")
+        set(output "${tess_dir}/patch.${stage}.spv")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${tess_dir}"
+            COMMAND "${CONDUIT_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1 -o "${output}" "${input}"
+            DEPENDS "${input}" VERBATIM)
+        list(APPEND tess_outputs "${output}")
+    endforeach()
+    add_custom_target(conduit_tessellation_test_shaders DEPENDS ${tess_outputs})
+    conduit_test(tessellation_gpu_test)
+    add_dependencies(tessellation_gpu_test conduit_tessellation_test_shaders)
+    foreach(backend VULKAN GLES)
+        if(CONDUIT_${backend})
+            string(TOLOWER "${backend}" id)
+            add_test(NAME tessellation_gpu_${id} COMMAND tessellation_gpu_test "${tess_dir}" "${id}")
+            set_tests_properties(tessellation_gpu_${id} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+        endif()
+    endforeach()
+endif()
 
 option(CONDUIT_REQUIRE_GPU_TESTS "Fail configuration if no native GPU test can be registered" OFF)
 find_program(CONDUIT_SLANGC slangc HINTS "${CONDUIT_DEPS_DIR}/slang/bin" DOC "slangc used to compile the test shaders")

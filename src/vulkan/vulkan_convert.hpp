@@ -82,16 +82,35 @@ namespace conduit::vk {
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     };
 
+    constexpr VkPipelineStageFlags2 tessellation_stages =
+        VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT | VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT;
+
+    inline VkPipelineStageFlags2 pre_raster_shader_stages(bool tessellation, bool geometry) {
+        VkPipelineStageFlags2 stages = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+        if (tessellation)
+            stages |= tessellation_stages;
+        if (geometry)
+            stages |= VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT;
+        return stages;
+    }
+
+    inline VkPipelineStageFlags2 shader_stages(bool tessellation, bool geometry) {
+        return pre_raster_shader_stages(tessellation, geometry) | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    }
+
     constexpr VkPipelineStageFlags2 graphics_only_stages =
-        VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
-        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+        tessellation_stages | VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT |
+        VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
         VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     constexpr VkAccessFlags2 graphics_only_access =
         VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
-    inline state_use use_of(state s, queue_type queue, bool depth_format) {
+    inline state_use use_of(state s, queue_type queue, bool depth_format, bool tessellation = false,
+                            bool geometry = false) {
         state_use use;
         if (s == state::undefined)
             return use;
@@ -104,8 +123,7 @@ namespace conduit::vk {
         };
         const VkImageLayout shader_read =
             depth_format ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        constexpr auto shaders = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        const auto shaders = shader_stages(tessellation, geometry);
         if (has(s, state::copy_src))
             add(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -123,7 +141,7 @@ namespace conduit::vk {
         if (has(s, state::shader_read_fragment))
             add(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, shader_read);
         if (has(s, state::shader_read_other))
-            add(VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            add(pre_raster_shader_stages(tessellation, geometry) | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_READ_BIT, shader_read);
         if (has(s, state::shader_write))
             add(shaders, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL);

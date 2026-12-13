@@ -960,8 +960,9 @@ namespace conduit::d3d12 {
         pipeline_layout_rec* layout = pipeline_layouts_.get(desc.layout);
         shader_rec* vs = shaders_.get(desc.vertex);
         shader_rec* fs = shaders_.get(desc.fragment);
-        if (!layout || !vs) {
-            report_error("CreateGraphicsPipeline: missing layout or vertex shader");
+        if (!layout || !vs || vs->stage != shader_stage::vertex ||
+            (desc.fragment && (!fs || fs->stage != shader_stage::fragment))) {
+            report_error("CreateGraphicsPipeline: missing layout or invalid vertex/fragment shader");
             return {};
         }
 

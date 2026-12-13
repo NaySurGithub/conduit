@@ -257,8 +257,12 @@ namespace conduit::gles {
     }
 
     pipeline_handle device::create_graphics_pipeline(const graphics_pipeline_desc& desc) {
-        if (uses_tessellation(desc)) {
-            report_error("CreateGraphicsPipeline: tessellation is not implemented on this backend");
+        if (desc.geometry) {
+            report_error("CreateGraphicsPipeline: geometry shaders are unsupported on OpenGL ES");
+            return {};
+        }
+        if (!valid_tessellation(desc, caps_.limits.max_patch_control_points)) {
+            report_error("CreateGraphicsPipeline: invalid or unsupported tessellation stages/patch size");
             return {};
         }
         return build_pipeline(&desc, nullptr);
@@ -289,23 +293,30 @@ namespace conduit::gles {
             GLenum type = 0;
         };
         std::vector<stage_source> stages;
-        const auto add = [&](shader_handle h, GLenum type) {
+        const auto add = [&](shader_handle h, GLenum type, shader_stage expected) {
             const shader* sh = shaders_.get(h);
-            if (!sh)
+            if (!sh || sh->stage != expected)
                 return false;
             stages.push_back({sh, {}, type});
             return true;
         };
+        const bool tessellated = graphics && uses_tessellation(*graphics);
         if (graphics) {
-            if (!add(graphics->vertex, GL_VERTEX_SHADER)) {
+            if (!add(graphics->vertex, GL_VERTEX_SHADER, shader_stage::vertex)) {
                 report_error("CreateGraphicsPipeline (" + label + "): missing vertex shader");
                 return {};
             }
-            if (graphics->fragment && !add(graphics->fragment, GL_FRAGMENT_SHADER)) {
+            if (tessellated &&
+                (!add(graphics->tessellation_control, GL_TESS_CONTROL_SHADER, shader_stage::tessellation_control) ||
+                 !add(graphics->tessellation_evaluation, GL_TESS_EVALUATION_SHADER, shader_stage::tessellation_evaluation))) {
+                report_error("CreateGraphicsPipeline (" + label + "): missing or invalid tessellation shader");
+                return {};
+            }
+            if (graphics->fragment && !add(graphics->fragment, GL_FRAGMENT_SHADER, shader_stage::fragment)) {
                 report_error("CreateGraphicsPipeline (" + label + "): unknown fragment shader");
                 return {};
             }
-        } else if (!add(compute->compute, GL_COMPUTE_SHADER)) {
+        } else if (!add(compute->compute, GL_COMPUTE_SHADER, shader_stage::compute)) {
             report_error("CreateComputePipeline (" + label + "): missing compute shader");
             return {};
         }
@@ -314,7 +325,9 @@ namespace conduit::gles {
         p.compute = compute != nullptr;
         p.layout = layout_handle;
         if (graphics) {
-            p.topology = graphics->topology == topology::triangle_strip ? GL_TRIANGLE_STRIP
+            p.patch_control_points = graphics->patch_control_points;
+            p.topology = tessellated ? GL_PATCHES
+                         : graphics->topology == topology::triangle_strip ? GL_TRIANGLE_STRIP
                          : graphics->topology == topology::line_list    ? GL_LINES
                          : graphics->topology == topology::point_list   ? GL_POINTS
                                                                         : GL_TRIANGLES;
@@ -380,7 +393,9 @@ namespace conduit::gles {
 
         const program_key key{graphics ? graphics->vertex : shader_handle{},
                               graphics ? graphics->fragment : shader_handle{},
-                              compute ? compute->compute : shader_handle{}, layout_handle};
+                              compute ? compute->compute : shader_handle{},
+                              graphics ? graphics->tessellation_control : shader_handle{},
+                              graphics ? graphics->tessellation_evaluation : shader_handle{}, layout_handle};
         {
             std::lock_guard lock(program_mutex_);
             if (const auto found = programs_.find(key); found != programs_.end()) {
@@ -395,7 +410,7 @@ namespace conduit::gles {
         // the slow part of building a pipeline runs here, on the caller's thread
         for (stage_source& s : stages) {
             std::string error;
-            if (!translate_stage(s.source->words, s.source->stage, s.source->entry, features_.glsl_version, *layout,
+            if (!translate_stage(s.source->words, s.source->stage, s.source->entry, features_.glsl_version, tessellated, *layout,
                                  s.translated, error)) {
                 std::string message = "shader translation failed (";
                 message += label;

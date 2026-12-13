@@ -1083,6 +1083,8 @@ namespace conduit::vk {
             b.binding = e.binding;
             b.descriptorCount = (std::max)(1u, e.count);
             b.stageFlags = to_vk(e.stages);
+            if (!caps_.features.geometry_shaders)
+                b.stageFlags &= ~VK_SHADER_STAGE_GEOMETRY_BIT;
             if (!caps_.features.tessellation_shaders)
                 b.stageFlags &= ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
             switch (e.type) {
@@ -1360,6 +1362,8 @@ namespace conduit::vk {
         li.pSetLayouts = sets.data();
         if (desc.push_constant_bytes) {
             pcr.stageFlags = to_vk(desc.push_constant_stages);
+            if (!caps_.features.geometry_shaders)
+                pcr.stageFlags &= ~VK_SHADER_STAGE_GEOMETRY_BIT;
             if (!caps_.features.tessellation_shaders)
                 pcr.stageFlags &= ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
             pcr.size = desc.push_constant_bytes;
@@ -1475,8 +1479,9 @@ namespace conduit::vk {
         pipeline_layout_rec* layout = pipeline_layouts_.get(desc.layout);
         shader_rec* vs = shaders_.get(desc.vertex);
         shader_rec* fs = shaders_.get(desc.fragment);
-        if (!layout || !vs) {
-            report_error("CreateGraphicsPipeline: missing layout or vertex shader");
+        if (!layout || !vs || vs->stage != shader_stage::vertex ||
+            (desc.fragment && (!fs || fs->stage != shader_stage::fragment))) {
+            report_error("CreateGraphicsPipeline: missing layout or invalid vertex/fragment shader");
             return {};
         }
         shader_rec* tc = shaders_.get(desc.tessellation_control);
@@ -1492,6 +1497,10 @@ namespace conduit::vk {
         job->vs_entry = vs->entry;
         job->fs_entry = fs ? fs->entry : std::string();
         shader_rec* gs = shaders_.get(desc.geometry);
+        if (desc.geometry && (!gs || gs->stage != shader_stage::geometry || !caps_.features.geometry_shaders)) {
+            report_error("CreateGraphicsPipeline: invalid or unsupported geometry shader");
+            return {};
+        }
         if (gs)
             job->gs_entry = gs->entry;
         auto& stages = job->stages;

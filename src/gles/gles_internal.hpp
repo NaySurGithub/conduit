@@ -185,6 +185,7 @@ namespace conduit::gles {
         GLuint program = 0;
         pipeline_layout_handle layout;
         GLenum topology = GL_TRIANGLES;
+        uint32_t patch_control_points = 0;
         pipeline_state state;
         std::array<vertex_attribute_gl, max_vertex_attributes> attributes{};
         uint32_t attribute_count = 0;
@@ -209,6 +210,7 @@ namespace conduit::gles {
     struct gl_features {
         uint32_t major = 3, minor = 0;
         uint32_t glsl_version = 300;
+        bool tessellation = false;   // ES 3.2 core only
         bool compute = false;        // ES 3.1
         bool indirect = false;       // ES 3.1
         bool storage_images = false; // ES 3.1
@@ -340,6 +342,7 @@ namespace conduit::gles {
     // ~0u means unknown
     struct gl_cache {
         GLuint program = ~0u;
+        uint32_t patch_control_points = 0;
         GLuint draw_framebuffer = ~0u;
         GLuint read_framebuffer = ~0u;
         bool scissor_test = false;
@@ -366,6 +369,7 @@ namespace conduit::gles {
         gl_cache() { reset(); }
         void reset() {
             program = draw_framebuffer = read_framebuffer = ~0u;
+            patch_control_points = 0;
             scissor_test = false;
             state = pipeline_state{};
             state_valid = false;
@@ -577,11 +581,13 @@ namespace conduit::gles {
         // pipelines that differ only in fixed-function state share one program: its shaders are translated, compiled
         // and linked once. entries go when a shader or layout of the key is destroyed (handle generations wrap)
         struct program_key {
-            shader_handle vertex, fragment, compute;
+            shader_handle vertex, fragment, compute, tess_control, tess_evaluation;
             pipeline_layout_handle layout;
             auto operator<=>(const program_key& o) const {
-                return std::tie(vertex.value, fragment.value, compute.value, layout.value) <=>
-                       std::tie(o.vertex.value, o.fragment.value, o.compute.value, o.layout.value);
+                return std::tie(vertex.value, fragment.value, compute.value, tess_control.value,
+                                tess_evaluation.value, layout.value) <=>
+                       std::tie(o.vertex.value, o.fragment.value, o.compute.value, o.tess_control.value,
+                                o.tess_evaluation.value, o.layout.value);
             }
             bool operator==(const program_key&) const = default;
         };
@@ -668,6 +674,6 @@ namespace conduit::gles {
     };
 
     bool translate_stage(const std::vector<uint32_t>& words, shader_stage stage, const std::string& entry,
-                         uint32_t glsl_version, const pipeline_layout& layout, translated_stage& out,
+                         uint32_t glsl_version, bool tessellated, const pipeline_layout& layout, translated_stage& out,
                          std::string& error);
 }

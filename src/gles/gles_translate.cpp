@@ -1,4 +1,5 @@
 #include "gles/gles_internal.hpp"
+#include "gles/tessellation_policy.hpp"
 
 #include <spirv_glsl.hpp>
 
@@ -22,13 +23,28 @@ namespace conduit::gles {
                 return spv::ExecutionModelFragment;
             case shader_stage::compute:
                 return spv::ExecutionModelGLCompute;
+            case shader_stage::tessellation_control:
+                return spv::ExecutionModelTessellationControl;
+            case shader_stage::tessellation_evaluation:
+                return spv::ExecutionModelTessellationEvaluation;
             default:
                 return spv::ExecutionModelVertex;
             }
         }
 
         char suffix_of(shader_stage stage) {
-            return stage == shader_stage::fragment ? 'f' : stage == shader_stage::compute ? 'c' : 'v';
+            switch (stage) {
+            case shader_stage::fragment:
+                return 'f';
+            case shader_stage::compute:
+                return 'c';
+            case shader_stage::tessellation_control:
+                return 'h';
+            case shader_stage::tessellation_evaluation:
+                return 'd';
+            default:
+                return 'v';
+            }
         }
 
         bool is_uniform(binding_type t) {
@@ -37,7 +53,7 @@ namespace conduit::gles {
     }
 
     bool translate_stage(const std::vector<uint32_t>& words, shader_stage stage, const std::string& entry,
-                         uint32_t glsl_version, const pipeline_layout& layout, translated_stage& out,
+                         uint32_t glsl_version, bool tessellated, const pipeline_layout& layout, translated_stage& out,
                          std::string& error) {
         try {
             sc::CompilerGLSL compiler(words);
@@ -70,8 +86,9 @@ namespace conduit::gles {
             options.separate_shader_objects = false;
             options.emit_push_constant_as_uniform_buffer = true;
             options.force_flattened_io_blocks = true;
-            options.vertex.fixup_clipspace = true;
-            options.vertex.flip_vert_y = true;
+            // Convert clip space only at the final position-producing stage.
+            options.vertex.fixup_clipspace = clip_space_output(stage, tessellated);
+            options.vertex.flip_vert_y = options.vertex.fixup_clipspace;
             options.vertex.support_nonzero_base_instance = false;
             options.fragment.default_float_precision = sc::CompilerGLSL::Options::Highp;
             options.fragment.default_int_precision = sc::CompilerGLSL::Options::Highp;
@@ -250,15 +267,22 @@ namespace conduit::gles {
                     out.samplers.push_back(std::move(s));
             }
 
-            // before ES 3.1 the stages meet by name rather than by location, so a varying is named after its location
-            if (stage == shader_stage::vertex)
-                for (const sc::Resource& r : resources.stage_outputs)
-                    compiler.set_name(r.id,
-                                      "cdt_v" + std::to_string(compiler.get_decoration(r.id, spv::DecorationLocation)));
-            if (stage == shader_stage::fragment)
-                for (const sc::Resource& r : resources.stage_inputs)
-                    compiler.set_name(r.id,
-                                      "cdt_v" + std::to_string(compiler.get_decoration(r.id, spv::DecorationLocation)));
+            // Match each adjacent stage by location-derived name. Different edges
+            // must not share names within a control or evaluation shader.
+            const auto rename = [&](const auto& vars, bool output) {
+                const auto prefix = varying_link(stage, output, tessellated);
+                if (prefix.empty())
+                    return;
+                for (const sc::Resource& r : vars) {
+                    if (!compiler.has_decoration(r.id, spv::DecorationLocation))
+                        continue;
+                    const bool patch = compiler.has_decoration(r.id, spv::DecorationPatch);
+                    compiler.set_name(r.id, std::string(prefix) + (patch ? "p" : "") +
+                                                std::to_string(compiler.get_decoration(r.id, spv::DecorationLocation)));
+                }
+            };
+            rename(resources.stage_inputs, false);
+            rename(resources.stage_outputs, true);
 
             out.glsl = compiler.compile();
             return true;

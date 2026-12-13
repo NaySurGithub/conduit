@@ -1,4 +1,5 @@
 #include "gles/gles_internal.hpp"
+#include "gles/tessellation_policy.hpp"
 #include "gles/webgl_buffer_policy.hpp"
 
 #include <algorithm>
@@ -181,6 +182,12 @@ namespace conduit::gles {
         const uint32_t level = features_.major * 10 + features_.minor;
         const auto ext = [&](const char* name) { return has_extension_name(extensions_, name); };
         features_.glsl_version = std::clamp(level * 10, 300u, 320u);
+#ifdef __EMSCRIPTEN__
+        constexpr bool web = true;
+#else
+        constexpr bool web = false;
+#endif
+        features_.tessellation = supports_native_tessellation(features_.glsl_version, gl_.glPatchParameteri != nullptr, web);
         features_.compute = level >= 31 && gl_.glDispatchCompute && gl_.glMemoryBarrier;
         features_.indirect = level >= 31 && gl_.glDrawElementsIndirect;
         features_.multi_draw_indirect =
@@ -269,6 +276,10 @@ namespace conduit::gles {
         f.multi_draw_indirect = features_.multi_draw_indirect;
         f.indexed_indirect = features_.indirect;
         f.compute_dispatch = features_.compute;
+        if (features_.tessellation) {
+            l.max_patch_control_points = static_cast<uint32_t>(std::max(0, integer(GL_MAX_PATCH_VERTICES, 0)));
+            f.tessellation_shaders = l.max_patch_control_points > 0;
+        }
         f.sampler_anisotropy = features_.anisotropy;
         f.texture_compression_bc = features_.s3tc && features_.bptc;
         f.unified_memory = true;
@@ -611,6 +622,11 @@ namespace conduit::gles {
     }
 
     shader_handle device::create_shader(const shader_desc& desc) {
+        if ((desc.stage == shader_stage::tessellation_control || desc.stage == shader_stage::tessellation_evaluation) &&
+            !caps_.features.tessellation_shaders) {
+            report_error("CreateShader: tessellation needs native OpenGL ES 3.2");
+            return {};
+        }
         if (desc.format != shader_format::spirv) {
             report_error("CreateShader: OpenGL ES takes SPIR-V and translates it");
             return {};
@@ -747,7 +763,8 @@ namespace conduit::gles {
         std::lock_guard lock(program_mutex_);
         std::erase_if(programs_, [&](const auto& entry) {
             const program_key& k = entry.first;
-            return k.vertex == shader || k.fragment == shader || k.compute == shader;
+            return k.vertex == shader || k.fragment == shader || k.compute == shader ||
+                   k.tess_control == shader || k.tess_evaluation == shader;
         });
     }
 

@@ -1842,6 +1842,10 @@ namespace conduit::gles {
                 }
                 if (pipeline_dirty_) {
                     dev_.use_program(pipeline_->program);
+                    if (pipeline_->patch_control_points && cache_.patch_control_points != pipeline_->patch_control_points) {
+                        gl_.glPatchParameteri(GL_PATCH_VERTICES, static_cast<GLint>(pipeline_->patch_control_points));
+                        cache_.patch_control_points = pipeline_->patch_control_points;
+                    }
                     apply_state(pipeline_->state);
                     pipeline_dirty_ = false;
                     stencil_dirty_ = true;
