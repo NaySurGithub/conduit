@@ -102,6 +102,22 @@ class Variants(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 packer.build("mock", [], [source], ["spirv", "wgsl"], None, output, {}, {}, variants=[v])
 
+    def test_optional_program_and_strict_preflight(self):
+        class FailingCompiler(Compiler):
+            def compile(self, path, stage, target, define):
+                if path.stem == "pt" and target == "wgsl":
+                    raise RuntimeError("unsupported optional target")
+                return super().compile(path, stage, target, define)
+        with tempfile.TemporaryDirectory() as folder, patch.object(packer, "Packer", FailingCompiler):
+            root = pathlib.Path(folder)
+            base, pt, out = root / "base.slang", root / "pt.slang", root / "shader.pack"
+            base.write_text("void vsMain() {} void fsMain() {}")
+            pt.write_text("// conduit:optional-program\nvoid vsMain() {} void fsMain() {}")
+            packer.build("mock", [], [base, pt], ["spirv", "wgsl"], None, out, {}, {})
+            self.assertEqual(set(read_pack(out)["pt"][0]), {0})
+            with self.assertRaises(RuntimeError):
+                packer.build("mock", [], [base, pt], ["spirv", "wgsl"], None, out, {}, {}, strict_optional=True)
+
     def test_target_directive(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(packer, "Packer", Compiler):
             root = pathlib.Path(folder)

@@ -341,6 +341,37 @@ namespace conduit::vk {
                                    copies.data());
     }
 
+    bool cmd_list::generate_mips(texture_handle h) {
+        const texture_rec* t = device_.textures_.get(h);
+        if (!t || in_rendering_ || queue_ != queue_type::graphics || t->desc.samples != 1 ||
+            t->desc.dim != texture_dim::tex2d || t->desc.depth_or_layers != 1 ||
+            !has(t->desc.usage, texture_usage::copy_src) || !has(t->desc.usage, texture_usage::copy_dst) ||
+            !has(device_.caps_.format_support(t->desc.format), format_use::mip_blit))
+            return false;
+        if (t->desc.mips <= 1)
+            return true;
+        const VkFilter filter = t->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        for (uint32_t i = 1; i < t->desc.mips; ++i) {
+            texture_barrier b{h, state::copy_dst, state::copy_src, {i - 1, 1, 0, 1}, queue_, queue_};
+            barrier(std::span<const texture_barrier>(&b, 1), {});
+            if (device_.use_validator_)
+                device_.validator_.expect_texture(h, {i, 1, 0, 1}, state::copy_dst, "GenerateMips dst");
+            VkImageBlit region{};
+            region.srcSubresource = {t->aspect, i - 1, 0, 1};
+            region.dstSubresource = {t->aspect, i, 0, 1};
+            region.srcOffsets[1] = {static_cast<int32_t>(std::max(1u, t->desc.width >> (i - 1))),
+                                    static_cast<int32_t>(std::max(1u, t->desc.height >> (i - 1))), 1};
+            region.dstOffsets[1] = {static_cast<int32_t>(std::max(1u, t->desc.width >> i)),
+                                    static_cast<int32_t>(std::max(1u, t->desc.height >> i)), 1};
+            device_.fn_.vkCmdBlitImage(cmd_, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image,
+                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, filter);
+            b.before = state::copy_src;
+            b.after = state::copy_dst;
+            barrier(std::span<const texture_barrier>(&b, 1), {});
+        }
+        return true;
+    }
+
     void cmd_list::fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) {
         buffer_rec* b = device_.buffers_.get(dst);
         if (!b) {

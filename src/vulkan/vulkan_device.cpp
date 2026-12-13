@@ -635,6 +635,11 @@ namespace conduit::vk {
                 use = use | format_use::depth_target | format_use::msaa;
             if (o & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)
                 use = use | format_use::storage;
+            constexpr VkFormatFeatureFlags blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+            if ((o & blit) == blit && (f == format::d32_float ||
+                ((o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) &&
+                 (o & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))))
+                use = use | format_use::mip_blit;
             caps_.formats[i] = use;
         }
     }

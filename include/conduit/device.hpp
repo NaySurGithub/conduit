@@ -51,6 +51,7 @@ namespace conduit {
         storage = 1u << 5,
         msaa = 1u << 6,
         vertex = 1u << 7, // legal as a vertex-buffer attribute
+        mip_blit = 1u << 8, // generate a filtered color mip chain, or nearest depth mips
     };
     constexpr format_use operator|(format_use a, format_use b) {
         return static_cast<format_use>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
@@ -228,6 +229,9 @@ namespace conduit {
         virtual void copy_texture_to_buffer(buffer_handle dst, texture_handle src,
                                             std::span<const buffer_texture_copy> regions) = 0;
         virtual void copy_texture(texture_handle dst, texture_handle src, std::span<const texture_copy> regions) = 0;
+        // Requires a single-layer 2D texture in copy_dst with copy_src/dst usage.
+        // The full resource remains in copy_dst on return. Unsupported backends return false.
+        virtual bool generate_mips(texture_handle) { return false; }
         // Fill complete uint32_t words. Offset and explicit size must be multiples of four.
         // Size zero or UINT64_MAX means all complete words from offset to the end.
         virtual void fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) = 0;

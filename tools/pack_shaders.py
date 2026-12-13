@@ -192,16 +192,19 @@ def program_targets(program, source, targets):
     return [t for t in targets if t in allowed]
 
 
-def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), workers=None, optional_variants=()):
+def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), workers=None, optional_variants=(), strict_optional=False):
     packer = Packer(slangc, dirs, cache, env)
     plan = []
     restricted = set()
+    optional_programs = set()
     for program in programs:
         source = program.read_text(encoding='utf-8')
         stages = [s for s, (_, entry) in STAGES.items() if re.search(r'\b' + entry + r'\s*\(', source)]
         if not stages:
             raise RuntimeError(f'{program}: no vsMain/fsMain/csMain entry point')
         selected = program_targets(program, source, targets)
+        if not strict_optional and re.search(r'^[ \t]*//[ \t]*conduit:optional-program[ \t]*$', source, re.M):
+            optional_programs.add(program.stem)
         if not selected:
             restricted.add(program.stem)
             continue
@@ -210,7 +213,7 @@ def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), 
     # the targets that support their additional capabilities.
     by_name = {p.stem: (p, stages, selected) for p, _, stages, selected, _ in plan}
     names = set(by_name)
-    optional_names = {base + suffix for base, suffix, _, _ in optional_variants}
+    optional_names = set() if strict_optional else ({base + suffix for base, suffix, _, _ in optional_variants} | optional_programs)
     for base, suffix, define, allowed in (*variants, *optional_variants):
         if base not in by_name:
             if base in restricted:
@@ -332,6 +335,7 @@ def main():
                         help='append PROGRAM:SUFFIX:DEFINE:TARGETS variant (comma-separated targets)')
     parser.add_argument('--optional-variant', action='append', default=[], type=parse_variant,
                         help='append experimental variant, warning and omitting targets that fail compilation')
+    parser.add_argument('--strict-optional', action='store_true', help='fail if any optional program or variant fails')
     parser.add_argument('--library-path', help='directory with libdxcompiler/libdxil for dxil output')
     parser.add_argument('-o', dest='output', type=Path, required=True)
     parser.add_argument('programs', nargs='+', type=Path)
@@ -345,7 +349,7 @@ def main():
     for item in args.programs:
         programs += sorted(item.glob('*.slang')) if item.is_dir() else [item]
     targets = args.targets.split(',')
-    build(args.slangc, args.dirs, programs, targets, args.cache, args.output, env, json.loads(args.slots.read_text()), args.variant, args.jobs, args.optional_variant)
+    build(args.slangc, args.dirs, programs, targets, args.cache, args.output, env, json.loads(args.slots.read_text()), args.variant, args.jobs, args.optional_variant, args.strict_optional)
     print(f'packed {len(programs)} programs x {len(targets)} targets -> {args.output} ({args.output.stat().st_size} bytes)')
 
 

@@ -219,6 +219,7 @@ namespace conduit::vk {
         void copy_texture_to_buffer(buffer_handle dst, texture_handle src,
                                     std::span<const buffer_texture_copy> regions) override;
         void copy_texture(texture_handle dst, texture_handle src, std::span<const texture_copy> regions) override;
+        bool generate_mips(texture_handle texture) override;
         void fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) override;
         void resolve_texture(texture_handle dst, texture_handle src) override;
         void begin_rendering(const rendering_desc& desc) override;
