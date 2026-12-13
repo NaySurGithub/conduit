@@ -109,6 +109,15 @@ static void test_copies() {
     CHECK(null_device_take_errors(*dev).empty());
 
     cl = dev->acquire_command_list(queue_type::graphics);
+    cl->copy_buffer({}, UINT64_MAX, {}, UINT64_MAX, 0);
+    cl->copy_buffer(dst, UINT64_MAX, mid, 0, 2);
+    cl->copy_buffer(dst, 0, mid, UINT64_MAX, 2);
+    cl->copy_buffer(dst, 1, mid, 1, UINT64_MAX);
+    dev->submit(queue_type::graphics, cl);
+    CHECK(null_device_take_errors(*dev).size() == 3);
+    CHECK(std::memcmp(dev->map(dst), p, 256) == 0);
+
+    cl = dev->acquire_command_list(queue_type::graphics);
     cl->barrier(buffer_barrier{mid, state::shader_write, state::copy_src});
     dev->submit(queue_type::graphics, cl);
     CHECK(!null_device_take_errors(*dev).empty());

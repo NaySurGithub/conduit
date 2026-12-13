@@ -218,6 +218,8 @@ namespace conduit::gles {
 
     void cmd_list::copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                                uint64_t size) {
+        if (!size)
+            return;
         emit(op_copy_buffer, p_copy_buffer{dst, src, dst_offset, src_offset, size});
     }
 

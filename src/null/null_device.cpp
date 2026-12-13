@@ -2,6 +2,7 @@
 #include "common/counters.hpp"
 #include "common/handle_pool.hpp"
 #include "common/fill_range.hpp"
+#include "common/native_buffer_range.hpp"
 #include "common/fill_pattern.hpp"
 #include "common/retire_queue.hpp"
 #include "common/state_validator.hpp"
@@ -570,12 +571,15 @@ namespace conduit {
 
         void null_command_list::copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src,
                                             uint64_t src_offset, uint64_t size) {
+            if (!size)
+                return;
             device_.validator().expect_buffer(src, state::copy_src, "CopyBuffer src");
             device_.validator().expect_buffer(dst, state::copy_dst, "CopyBuffer dst");
             ops_.emplace_back([this, dst, dst_offset, src, src_offset, size] {
                 null_buffer* d = device_.buffers_.get(dst);
                 null_buffer* s = device_.buffers_.get(src);
-                if (!d || !s || dst_offset + size > d->data.size() || src_offset + size > s->data.size()) {
+                if (!d || !s || !detail::valid_copy_range(d->data.size(), dst_offset, size) ||
+                    !detail::valid_copy_range(s->data.size(), src_offset, size)) {
                     device_.report_device_error("CopyBuffer out of range");
                     return;
                 }

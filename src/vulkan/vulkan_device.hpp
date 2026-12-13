@@ -302,6 +302,7 @@ namespace conduit::vk {
         std::array<VkDeviceSize, max_vertex_streams> voffsets_{};
         VkBuffer ibuffer_ = VK_NULL_HANDLE;
         VkDeviceSize ioffset_ = 0;
+        uint64_t index_bytes_ = 0;
         VkIndexType itype_ = VK_INDEX_TYPE_UINT32;
         uint32_t stencil_ref_ = 0;
         bool have_stencil_ref_ = false;

@@ -2,6 +2,7 @@
 
 #include "vulkan/vulkan_convert.hpp"
 #include "common/fill_range.hpp"
+#include "common/native_buffer_range.hpp"
 #include <conduit/submission.hpp>
 
 #include <algorithm>
@@ -55,6 +56,7 @@ namespace conduit::vk {
         color_count_ = 0;
         depth_format_ = format::unknown;
         have_index_ = false;
+        index_bytes_ = 0;
         vertex_mask_ = vertex_dirty_ = 0;
         invalid_ = false;
         have_viewport_ = have_scissor_ = false;
@@ -229,10 +231,14 @@ namespace conduit::vk {
 
     void cmd_list::copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                                uint64_t size) {
+        if (!size)
+            return;
         buffer_rec* d = device_.buffers_.get(dst);
         buffer_rec* s = device_.buffers_.get(src);
-        if (!d || !s) {
-            fail("CopyBuffer: unknown buffer");
+        if (!d || !s || !detail::valid_copy_range(d->desc.size, dst_offset, size) ||
+            !detail::valid_copy_range(s->desc.size, src_offset, size) ||
+            (dst == src && detail::overlapping_copy_ranges(dst_offset, src_offset, size))) {
+            fail("CopyBuffer: unknown buffer or invalid copy range");
             return;
         }
         if (device_.use_validator_) {
@@ -541,15 +547,15 @@ namespace conduit::vk {
         if (have_pipeline_ && !invalid_ && pipeline_handle_ == handle && pipeline_.compute != in_rendering_)
             return;
         pipeline_rec* p = device_.pipelines_.get(handle);
-        if (!p) {
-            fail("SetPipeline: unknown pipeline");
+        if (!p || p->compute == in_rendering_) {
+            have_pipeline_ = false;
+            pipeline_pending_ = false;
+            pipeline_handle_ = {};
+            fail(!p ? "SetPipeline: unknown pipeline"
+                    : p->compute ? "compute pipeline set inside a rendering pass"
+                                 : "graphics pipeline set outside a rendering pass");
             return;
         }
-        if (p->compute == in_rendering_)
-            fail(p->compute ? "compute pipeline set inside a rendering pass"
-                            : "graphics pipeline set outside a rendering pass");
-        if (have_pipeline_ && !invalid_ && pipeline_handle_ == handle)
-            return;
         const VkPipeline native = device_.ready_pipeline(*p);
         if (!native) {
             // still compiling (or failed): drop draws until the next pipeline instead of stalling the frame
@@ -641,8 +647,9 @@ namespace conduit::vk {
 
     void cmd_list::set_vertex_buffer(uint32_t slot, buffer_handle buffer, uint64_t offset) {
         buffer_rec* b = device_.buffers_.get(buffer);
-        if (!b || slot >= max_vertex_streams) {
-            fail("SetVertexBuffer: unknown buffer or slot");
+        if (!b || slot >= max_vertex_streams ||
+            !detail::valid_buffer_binding(b->desc, offset, buffer_usage::vertex, 1)) {
+            fail("SetVertexBuffer: invalid buffer, offset or slot");
             return;
         }
         if (device_.use_validator_)
@@ -657,8 +664,11 @@ namespace conduit::vk {
 
     void cmd_list::set_index_buffer(buffer_handle buffer, index_type type, uint64_t offset) {
         buffer_rec* b = device_.buffers_.get(buffer);
-        if (!b) {
-            fail("SetIndexBuffer: unknown buffer");
+        const uint32_t element_size = type == index_type::u16 ? 2u : 4u;
+        if (!b || !detail::valid_buffer_binding(b->desc, offset, buffer_usage::index, element_size)) {
+            have_index_ = false;
+            index_bytes_ = 0;
+            fail("SetIndexBuffer: invalid buffer or offset");
             return;
         }
         if (device_.use_validator_)
@@ -670,6 +680,7 @@ namespace conduit::vk {
         ioffset_ = offset;
         itype_ = kind;
         have_index_ = true;
+        index_bytes_ = b->desc.size - offset;
         device_.fn_.vkCmdBindIndexBuffer(cmd_, ibuffer_, offset, itype_);
     }
 
@@ -769,9 +780,9 @@ namespace conduit::vk {
 
     void cmd_list::draw(uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex,
                         uint32_t first_instance) {
-        if (pipeline_pending_)
+        if (!vertex_count || !instance_count || pipeline_pending_)
             return;
-        if (!have_pipeline_ || !in_rendering_) {
+        if (!have_pipeline_ || pipeline_.compute || !in_rendering_) {
             fail("Draw without a pipeline or outside a rendering pass");
             return;
         }
@@ -782,10 +793,15 @@ namespace conduit::vk {
 
     void cmd_list::draw_indexed(uint32_t index_count, uint32_t instance_count, uint32_t first_index,
                                 int32_t vertex_offset, uint32_t first_instance) {
-        if (pipeline_pending_)
+        if (!index_count || !instance_count || pipeline_pending_)
             return;
-        if (!have_pipeline_ || !in_rendering_ || !have_index_) {
+        if (!have_pipeline_ || pipeline_.compute || !in_rendering_ || !have_index_) {
             fail("DrawIndexed without a pipeline, index buffer or rendering pass");
+            return;
+        }
+        if (!detail::valid_native_indexed_range(index_bytes_, itype_ == VK_INDEX_TYPE_UINT16 ? 2u : 4u,
+                                                first_index, index_count)) {
+            fail("DrawIndexed: index range exceeds buffer");
             return;
         }
         flush_bindings();
@@ -801,7 +817,7 @@ namespace conduit::vk {
             return;
         buffer_rec* a = device_.buffers_.get(args);
         if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !have_pipeline_ ||
-            !in_rendering_ || !have_index_) {
+            pipeline_.compute || !in_rendering_ || !have_index_) {
             fail("DrawIndexedIndirect: missing buffer, pipeline, index buffer or rendering pass");
             return;
         }
@@ -833,7 +849,7 @@ namespace conduit::vk {
         buffer_rec* a = device_.buffers_.get(args);
         buffer_rec* c = device_.buffers_.get(count_buffer);
         if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !c || !have_pipeline_ ||
-            !in_rendering_ || !have_index_) {
+            pipeline_.compute || !in_rendering_ || !have_index_) {
             fail("DrawIndexedIndirectCount: missing buffer, pipeline, index buffer or rendering pass");
             return;
         }
@@ -859,7 +875,9 @@ namespace conduit::vk {
     }
 
     void cmd_list::dispatch(uint32_t x, uint32_t y, uint32_t z) {
-        if (!have_pipeline_ || in_rendering_) {
+        if (!x || !y || !z || pipeline_pending_)
+            return;
+        if (!have_pipeline_ || !pipeline_.compute || in_rendering_) {
             fail("Dispatch without a compute pipeline or inside a rendering pass");
             return;
         }
@@ -869,9 +887,12 @@ namespace conduit::vk {
     }
 
     void cmd_list::dispatch_indirect(buffer_handle args, uint64_t offset) {
+        if (pipeline_pending_)
+            return;
         buffer_rec* a = device_.buffers_.get(args);
-        if (!a || !have_pipeline_ || in_rendering_) {
-            fail("DispatchIndirect: missing buffer or compute pipeline");
+        if (!a || !detail::valid_dispatch_arguments(a->desc, offset) || !have_pipeline_ || !pipeline_.compute ||
+            in_rendering_) {
+            fail("DispatchIndirect: invalid argument buffer or compute pipeline");
             return;
         }
         if (device_.use_validator_)

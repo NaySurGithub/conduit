@@ -2,6 +2,7 @@
 #include "webgpu/webgpu_internal.hpp"
 #include "webgpu/webgpu_rect_policy.hpp"
 #include "common/fill_range.hpp"
+#include "common/native_buffer_range.hpp"
 
 #include <cstdio>
 #include <bit>
@@ -103,11 +104,14 @@ namespace conduit::webgpu {
 
     void webgpu_command_list::copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src,
                                           uint64_t src_offset, uint64_t size) {
-        end_pass();
+        if (!size)
+            return;
         buffer* d = device_.buffers_.get(dst);
         buffer* s = device_.buffers_.get(src);
-        if (!d || !s || !size) {
-            device_.report_error("CopyBuffer: bad handle");
+        if (!d || !s || size > UINT64_MAX - 3 ||
+            !detail::valid_copy_range(d->gpu_size, dst_offset, size) ||
+            !detail::valid_copy_range(s->gpu_size, src_offset, size) || dst == src) {
+            device_.report_error("CopyBuffer: bad handle or range");
             return;
         }
         if ((dst_offset | src_offset) & 3) {
@@ -115,10 +119,12 @@ namespace conduit::webgpu {
             return;
         }
         uint64_t n = align_up(size, 4);
-        if (dst_offset + n > d->gpu_size || src_offset + n > s->gpu_size)
+        if (!detail::valid_copy_range(d->gpu_size, dst_offset, n) ||
+            !detail::valid_copy_range(s->gpu_size, src_offset, n))
             n = size & ~3ull;
         if (!n)
             return;
+        end_pass();
         wgpuCommandEncoderCopyBufferToBuffer(encoder_.get(), s->native.get(), src_offset, d->native.get(), dst_offset,
                                              n);
     }

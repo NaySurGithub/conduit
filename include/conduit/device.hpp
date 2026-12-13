@@ -217,6 +217,7 @@ namespace conduit {
         virtual void uav_barrier(buffer_handle buffer) = 0;
         virtual void uav_barrier(texture_handle texture) = 0;
 
+        // A zero-byte copy is a no-op. Nonempty ranges must fit both buffers.
         virtual void copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                                  uint64_t size) = 0;
         virtual void copy_buffer_to_texture(texture_handle dst, buffer_handle src,

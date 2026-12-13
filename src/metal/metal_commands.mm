@@ -160,9 +160,11 @@ namespace conduit::metal {
 
     void cmd_list::copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                                uint64_t size) {
+        if (!size)
+            return;
         buffer* d = device_.buffers_.get(dst);
         buffer* s = device_.buffers_.get(src);
-        if (!d || !s || !size) {
+        if (!d || !s) {
             device_.report_error("CopyBuffer: bad handle");
             return;
         }

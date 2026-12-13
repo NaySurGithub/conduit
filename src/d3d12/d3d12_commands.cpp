@@ -220,10 +220,14 @@ namespace conduit::d3d12 {
 
     void cmd_list::copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                                uint64_t size) {
+        if (!size)
+            return;
         buffer_rec* d = device_.buffers_.get(dst);
         buffer_rec* s = device_.buffers_.get(src);
-        if (!d || !s) {
-            fail("CopyBuffer: unknown buffer");
+        if (!d || !s || !detail::valid_copy_range(d->desc.size, dst_offset, size) ||
+            !detail::valid_copy_range(s->desc.size, src_offset, size) ||
+            (dst == src && detail::overlapping_copy_ranges(dst_offset, src_offset, size))) {
+            fail("CopyBuffer: unknown buffer or invalid copy range");
             return;
         }
         if (device_.use_validator_) {
@@ -553,7 +557,8 @@ namespace conduit::d3d12 {
 
     void cmd_list::set_pipeline(pipeline_handle handle) {
         // the same ready pipeline again: nothing to do (no record copy, no reference counting)
-        if (have_pipeline_ && !invalid_ && !pass_broken_ && handle == pipeline_handle_)
+        if (have_pipeline_ && !invalid_ && !pass_broken_ && handle == pipeline_handle_ &&
+            pipeline_.compute != in_rendering_)
             return;
         pipeline_rec* p = device_.pipelines_.get(handle);
         if (!p) {
@@ -956,7 +961,7 @@ namespace conduit::d3d12 {
     }
 
     void cmd_list::dispatch(uint32_t x, uint32_t y, uint32_t z) {
-        if (pipeline_pending_)
+        if (!x || !y || !z || pipeline_pending_)
             return;
         if (!have_pipeline_ || !pipeline_.compute || pipeline_.graph || in_rendering_) {
             fail("Dispatch without a compute pipeline or inside a rendering pass");
