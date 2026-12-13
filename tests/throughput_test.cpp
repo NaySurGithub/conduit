@@ -35,10 +35,12 @@ namespace {
             void operator()() { *out += data[255]; }
         };
         large_capture large{};
-        large.data[255] = 9; large.out = &called;
+        large.data[255] = 9;
+        large.out = &called;
         moved = inline_job(large);
         inline_job heap(std::move(moved));
-        heap(); heap.reset();
+        heap();
+        heap.reset();
         assert(called == 16);
         struct throwing_move {
             unsigned* count;
@@ -48,14 +50,17 @@ namespace {
             void operator()() { ++*count; }
         };
         inline_job non_nothrow(throwing_move{&called});
-        moved = std::move(non_nothrow); moved(); moved.reset();
+        moved = std::move(non_nothrow);
+        moved();
+        moved.reset();
         assert(called == 17);
 
         snapshot_pool pool(8192, 2);
         std::array<uint8_t, 4096> input{};
         auto first = pool.copy_unique(input.data(), 17);
         auto second = pool.copy_unique(input.data(), 33);
-        first.reset(); second.reset();
+        first.reset();
+        second.reset();
         auto bigger = pool.copy_unique(input.data(), 1500);
         auto* address = bigger->data();
         assert(bigger->capacity == 2048);
@@ -84,18 +89,29 @@ namespace {
                 }
             });
         }
-        for (auto& p : producers) p.join();
-        worker.call([&] { for (auto n : seen) assert(n == 5000); });
-        try { worker.call([]() -> void { throw std::runtime_error("test"); }); assert(false); }
-        catch (const std::runtime_error&) {}
+        for (auto& p : producers)
+            p.join();
+        worker.call([&] {
+            for (auto n : seen)
+                assert(n == 5000);
+        });
+        try {
+            worker.call([]() -> void { throw std::runtime_error("test"); });
+            assert(false);
+        } catch (const std::runtime_error&) {}
         worker.stop();
         worker.start();
         assert(worker.call([] { return std::make_unique<int>(42); }) != nullptr);
         worker.stop();
         snapshot_pool::lease late;
-        { snapshot_pool dying; late = dying.copy_unique(input.data(), input.size()); }
-        assert(late->size() == input.size()); late.reset();
-        std::puts("20,000 queued move-only uploads, fallback captures, pool growth, late release and worker restart passed");
+        {
+            snapshot_pool dying;
+            late = dying.copy_unique(input.data(), input.size());
+        }
+        assert(late->size() == input.size());
+        late.reset();
+        std::puts(
+            "20,000 queued move-only uploads, fallback captures, pool growth, late release and worker restart passed");
     }
     void pages() {
         upload_pages planner(1024);
@@ -110,7 +126,8 @@ namespace {
                 auto range = planner.allocate(bytes, align);
                 if (range.page >= capacities.size()) {
                     assert(range.page == capacities.size() && range.reset_store);
-                    capacities.push_back(0); used.push_back(0);
+                    capacities.push_back(0);
+                    used.push_back(0);
                 }
                 if (range.reset_store) {
                     assert(!used[range.page]); // no earlier range in this stream is invalidated
@@ -126,12 +143,14 @@ namespace {
         upload_pages steady(1024);
         for (unsigned frame = 0; frame < 50; ++frame) {
             steady.begin_stream();
-            for (unsigned i = 0; i < 100; ++i) steady.allocate(128, 256);
+            for (unsigned i = 0; i < 100; ++i)
+                steady.allocate(128, 256);
         }
         const size_t warm = steady.page_count();
         for (unsigned frame = 0; frame < 100; ++frame) {
             steady.begin_stream();
-            for (unsigned i = 0; i < 100; ++i) steady.allocate(128, 256);
+            for (unsigned i = 0; i < 100; ++i)
+                steady.allocate(128, 256);
         }
         assert(steady.page_count() == warm);
         std::puts("Randomized multi-page uniform allocations preserve every live range; steady streams reuse pages");
@@ -142,18 +161,29 @@ namespace {
         group_entry_lookup lookup;
         for (unsigned n = 0; n < 1500; ++n) {
             entries.resize(rng() % 90);
-            for (auto& e : entries) { e.binding = rng() % 50; e.array_index = rng() % 3; }
+            for (auto& e : entries) {
+                e.binding = rng() % 50;
+                e.array_index = rng() % 3;
+            }
             lookup.assign(entries);
             for (uint32_t binding = 0; binding < 55; ++binding) {
                 const bind_group_entry* expected = nullptr;
-                for (const auto& e : entries) if (e.binding == binding && !e.array_index) { expected = &e; break; }
+                for (const auto& e : entries)
+                    if (e.binding == binding && !e.array_index) {
+                        expected = &e;
+                        break;
+                    }
                 assert(lookup.find(entries, binding) == expected);
             }
         }
         retire_queue retirement;
         unsigned polls = 0, released = 0;
-        const auto query = [&] { ++polls; return queue_serials{10, 10, 10}; };
-        for (int i = 0; i < 10000; ++i) retirement.collect_if_pending(query);
+        const auto query = [&] {
+            ++polls;
+            return queue_serials{10, 10, 10};
+        };
+        for (int i = 0; i < 10000; ++i)
+            retirement.collect_if_pending(query);
         assert(!polls);
         retirement.defer([&] { ++released; });
         retirement.collect_if_pending(query);
@@ -167,9 +197,13 @@ namespace {
         a += b;
         device_counters counters;
         counters.add(a);
-        assert(counters.draws == 7 && counters.dispatches == 7 && counters.indirect == 7 &&
-            counters.barriers == 7 && counters.pipeline_binds == 7 && counters.group_binds == 7);
+        assert(counters.draws == 7 && counters.dispatches == 7 && counters.indirect == 7 && counters.barriers == 7 &&
+               counters.pipeline_binds == 7 && counters.group_binds == 7);
         std::puts("82,500 descriptor lookups, sealed-only fence polls and batched counters passed");
     }
 }
-int main() { jobs_and_uploads(); pages(); lookup_and_poll(); }
+int main() {
+    jobs_and_uploads();
+    pages();
+    lookup_and_poll();
+}

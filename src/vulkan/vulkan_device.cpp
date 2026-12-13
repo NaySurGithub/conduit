@@ -505,9 +505,9 @@ namespace conduit::vk {
 
         if (options_.async_pipelines && !std::getenv("CONDUIT_SYNC_PIPELINES")) {
             const auto host = conduit::query_system();
-            const uint32_t workers = conduit::detail::pipeline_worker_count(host.logical_cores,
-                host.performance_cores, host.mobile() || (host.memory_bytes && host.memory_bytes <= (4ull << 30)),
-                options_.pipeline_threads);
+            const uint32_t workers = conduit::detail::pipeline_worker_count(
+                host.logical_cores, host.performance_cores,
+                host.mobile() || (host.memory_bytes && host.memory_bytes <= (4ull << 30)), options_.pipeline_threads);
             for (uint32_t i = 0; i < workers; i++)
                 compile_threads_.emplace_back([this] { compile_worker(); });
         }
@@ -541,8 +541,8 @@ namespace conduit::vk {
         // A queue distinct from graphics remains useful even if it shares the
         // compute lane; only three distinct native queues can overlap all three.
         caps_.features.dedicated_copy_queue = queues_[2].queue != queues_[0].queue;
-        caps_.features.independent_copy_compute = caps_.features.async_compute &&
-            caps_.features.dedicated_copy_queue && queues_[1].queue != queues_[2].queue;
+        caps_.features.independent_copy_compute =
+            caps_.features.async_compute && caps_.features.dedicated_copy_queue && queues_[1].queue != queues_[2].queue;
         caps_.features.mesh_shaders = phys_.has("VK_EXT_mesh_shader");
         caps_.features.geometry_shaders = sup2.features.geometryShader != VK_FALSE;
         caps_.features.work_graphs = phys_.has("VK_AMDX_shader_enqueue");
@@ -1454,8 +1454,10 @@ namespace conduit::vk {
 
     pipeline_status device::get_pipeline_status(pipeline_handle h) const {
         const auto* p = pipelines_.get(h);
-        if (!p) return pipeline_status::invalid;
-        if (!p->build) return (p->pipeline != VK_NULL_HANDLE) ? pipeline_status::ready : pipeline_status::failed;
+        if (!p)
+            return pipeline_status::invalid;
+        if (!p->build)
+            return (p->pipeline != VK_NULL_HANDLE) ? pipeline_status::ready : pipeline_status::failed;
         const int state = p->build->state.load(std::memory_order_acquire);
         return state == 0 ? pipeline_status::pending : state > 0 ? pipeline_status::ready : pipeline_status::failed;
     }
@@ -2026,8 +2028,11 @@ namespace conduit::vk {
             thread_local std::vector<VkSemaphore> wait_sems, signal_sems;
             thread_local std::vector<VkPipelineStageFlags> wait_stages;
             thread_local std::vector<uint64_t> wait_values, signal_values;
-            wait_sems.clear(); signal_sems.clear(); wait_stages.clear();
-            wait_values.clear(); signal_values.clear();
+            wait_sems.clear();
+            signal_sems.clear();
+            wait_stages.clear();
+            wait_values.clear();
+            signal_values.clear();
             for (const timeline_op& w : waits) {
                 wait_sems.push_back(w.target->semaphore);
                 wait_values.push_back(w.value);
@@ -2470,11 +2475,13 @@ namespace conduit::vk {
     }
 
     std::optional<bool> device::next_frame_ready() {
-        if (in_frame_) return false;
+        if (in_frame_)
+            return false;
         const auto next = static_cast<uint32_t>((frame_ + 1) % options_.frames_in_flight);
         const auto done = completed();
         for (size_t i = 0; i < queue_count; ++i)
-            if (done[i] < slot_serials_[next][i]) return false;
+            if (done[i] < slot_serials_[next][i])
+                return false;
         return true;
     }
 
@@ -2555,8 +2562,8 @@ namespace conduit::vk {
         // Async compilation may enlarge the cache between size query and retrieval.
         for (unsigned attempt = 0; attempt < 3; ++attempt) {
             size_t size = 0;
-            if (fn_.vkGetPipelineCacheData(device_, pipeline_cache_, &size, nullptr) != VK_SUCCESS ||
-                !size || size > (128u << 20))
+            if (fn_.vkGetPipelineCacheData(device_, pipeline_cache_, &size, nullptr) != VK_SUCCESS || !size ||
+                size > (128u << 20))
                 return {};
             std::vector<uint8_t> data(size);
             const VkResult result = fn_.vkGetPipelineCacheData(device_, pipeline_cache_, &size, data.data());

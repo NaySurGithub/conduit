@@ -33,7 +33,10 @@ namespace conduit::vendor {
 
         struct sl_api {
             HMODULE module = nullptr;
-            ~sl_api() { if (module) FreeLibrary(module); }
+            ~sl_api() {
+                if (module)
+                    FreeLibrary(module);
+            }
             PFun_slInit* init = nullptr;
             PFun_slShutdown* shutdown = nullptr;
             PFun_slIsFeatureSupported* is_feature_supported = nullptr;
@@ -70,7 +73,8 @@ namespace conduit::vendor {
                     return false;
                 }
 #endif
-                module = LoadLibraryExW(full, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+                module =
+                    LoadLibraryExW(full, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
                 if (!module) {
                     log += "streamline: the interposer failed to load; ";
                     return false;
@@ -138,8 +142,10 @@ namespace conduit::vendor {
                 request_ = session_request;
                 if (api_ != api::d3d12 && api_ != api::vulkan)
                     return false;
-                if (api_ != api::d3d12) request_.frame_generation = false;
-                if (!request_.upscaler && !request_.frame_generation && !request_.low_latency) return false;
+                if (api_ != api::d3d12)
+                    request_.frame_generation = false;
+                if (!request_.upscaler && !request_.frame_generation && !request_.low_latency)
+                    return false;
                 if (!sl_.load(request_.modules_path, request_.verify_signatures, log))
                     return false;
 
@@ -256,7 +262,8 @@ namespace conduit::vendor {
                 sl::FrameToken* token = nullptr;
                 if (sl_.get_new_frame_token(token, &index) == sl::Result::eOk)
                     current_ = token;
-                if (!current_ && config_.multiplier > 1) suspend();
+                if (!current_ && config_.multiplier > 1)
+                    suspend();
             }
 
             std::unique_ptr<upscaler> create_upscaler(const upscale_desc& desc) override {
@@ -270,7 +277,8 @@ namespace conduit::vendor {
             void shutdown() override {
                 if (!initialised_)
                     return;
-                if (caps_.dlss_frame_generation) suspend();
+                if (caps_.dlss_frame_generation)
+                    suspend();
                 initialised_ = false;
                 attached_ = false;
                 current_ = nullptr;
@@ -286,42 +294,58 @@ namespace conduit::vendor {
                 frame_gen_config cfg{};
                 cfg.multiplier = multiplier;
                 cfg.back_buffers = back_buffers;
-                cfg.width = width; cfg.height = height;
+                cfg.width = width;
+                cfg.height = height;
                 return configure(cfg);
             }
 
             bool configure(const frame_gen_config& cfg) override {
-                if (!caps_.dlss_frame_generation || !attached_) return false;
-                if (cfg.multiplier <= 1) return suspend();
-                if (cfg == config_) return true;
-                auto fail = [&]() { if (config_.multiplier > 1) suspend(); return false; };
+                if (!caps_.dlss_frame_generation || !attached_)
+                    return false;
+                if (cfg.multiplier <= 1)
+                    return suspend();
+                if (cfg == config_)
+                    return true;
+                auto fail = [&]() {
+                    if (config_.multiplier > 1)
+                        suspend();
+                    return false;
+                };
                 if (cfg.back_buffers < 2 || !cfg.width || !cfg.height ||
-                    (cfg.motion_width == 0) != (cfg.motion_height == 0) ||
-                    !std::isfinite(cfg.dynamic_target_fps) || cfg.dynamic_target_fps < 0) return fail();
+                    (cfg.motion_width == 0) != (cfg.motion_height == 0) || !std::isfinite(cfg.dynamic_target_fps) ||
+                    cfg.dynamic_target_fps < 0)
+                    return fail();
                 sl::DLSSGState st{};
                 if (get_dlssg_state_(sl::ViewportHandle(viewport), st, nullptr) != sl::Result::eOk ||
                     (!cfg.dynamic_multiplier && cfg.multiplier - 1 > st.numFramesToGenerateMax) ||
                     (cfg.dynamic_multiplier && st.bIsDynamicMFGSupported != sl::Boolean::eTrue) ||
                     cfg.width < st.minWidthOrHeight || cfg.height < st.minWidthOrHeight ||
-                    (cfg.vsync && st.bIsVsyncSupportAvailable != sl::Boolean::eTrue)) return fail();
-                if (!set_mode(true, false, 0)) return fail();
+                    (cfg.vsync && st.bIsVsyncSupportAvailable != sl::Boolean::eTrue))
+                    return fail();
+                if (!set_mode(true, false, 0))
+                    return fail();
                 sl::DLSSGOptions o{};
-                o.mode = cfg.dynamic_multiplier ? sl::DLSSGMode::eDynamic :
-                    cfg.adaptive ? sl::DLSSGMode::eAuto : sl::DLSSGMode::eOn;
+                o.mode = cfg.dynamic_multiplier ? sl::DLSSGMode::eDynamic
+                         : cfg.adaptive         ? sl::DLSSGMode::eAuto
+                                                : sl::DLSSGMode::eOn;
                 o.dynamicTargetFrameRate = cfg.dynamic_target_fps;
                 o.numFramesToGenerate = cfg.dynamic_multiplier ? 1u : cfg.multiplier - 1;
                 o.numBackBuffers = cfg.back_buffers;
-                o.colorWidth = cfg.width; o.colorHeight = cfg.height;
-                o.mvecDepthWidth = cfg.motion_width; o.mvecDepthHeight = cfg.motion_height;
+                o.colorWidth = cfg.width;
+                o.colorHeight = cfg.height;
+                o.mvecDepthWidth = cfg.motion_width;
+                o.mvecDepthHeight = cfg.motion_height;
                 if (cfg.dynamic_resolution) {
                     o.flags = sl::DLSSGFlags::eDynamicResolutionEnabled;
-                    o.dynamicResWidth = cfg.motion_width; o.dynamicResHeight = cfg.motion_height;
+                    o.dynamicResWidth = cfg.motion_width;
+                    o.dynamicResHeight = cfg.motion_height;
                 }
                 o.enableUserInterfaceRecomposition = b(cfg.ui_recomposition);
                 // Keep the presenting queue blocked until FG finishes consuming inputs.
                 o.queueParallelismMode = sl::DLSSGQueueParallelismMode::eBlockPresentingClientQueue;
                 if (set_dlssg_options_(sl::ViewportHandle(viewport), o) != sl::Result::eOk) {
-                    suspend(); return false;
+                    suspend();
+                    return false;
                 }
                 config_ = cfg;
                 tagged_ = false;
@@ -329,66 +353,85 @@ namespace conduit::vendor {
             }
 
             bool suspend() override {
-                if (!caps_.dlss_frame_generation) return false;
+                if (!caps_.dlss_frame_generation)
+                    return false;
                 tagged_ = false;
                 sl::DLSSGOptions o{};
                 o.mode = sl::DLSSGMode::eOff;
                 const bool ok = set_dlssg_options_(sl::ViewportHandle(viewport), o) == sl::Result::eOk;
-                if (ok) config_ = {};
+                if (ok)
+                    config_ = {};
                 return ok;
             }
 
             bool tag(command_list& list, const hudless_inputs& in) override {
-                auto fail = [&]() { if (config_.multiplier > 1) suspend(); return false; };
+                auto fail = [&]() {
+                    if (config_.multiplier > 1)
+                        suspend();
+                    return false;
+                };
                 if (!caps_.dlss_frame_generation || !current_ || !device_ || tagged_ ||
                     list.queue() != queue_type::graphics || !list.native_handle() ||
-                    validate_frame_gen_inputs(*device_, config_, in)) return fail();
+                    validate_frame_gen_inputs(*device_, config_, in))
+                    return fail();
                 sl::Constants c =
                     constants_for(in.camera, in.jitter_x, in.jitter_y, in.motion_scale_x, in.motion_scale_y, in.reset);
                 c.motionVectorsInvalidValue = in.invalid_motion_value;
                 c.motionVectorsDilated = b(in.motion_dilated);
                 c.motionVectorsJittered = b(in.motion_jittered);
                 const sl::ViewportHandle vp(viewport);
-                if (sl_.set_constants(c, *current_, vp) != sl::Result::eOk) return fail();
+                if (sl_.set_constants(c, *current_, vp) != sl::Result::eOk)
+                    return fail();
                 sl::Resource depth, motion, hudless, ui;
                 if (!make_resource(in.depth, in.depth_state, depth) ||
                     !make_resource(in.motion, in.motion_state, motion) ||
-                    !make_resource(in.hudless, in.hudless_state, hudless)) return fail();
+                    !make_resource(in.hudless, in.hudless_state, hudless))
+                    return fail();
                 const sl::Extent render{0, 0, depth.width, depth.height};
                 const sl::Extent output{0, 0, hudless.width, hudless.height};
-                if (in.ui_alpha && !make_resource(in.ui_alpha, in.ui_alpha_state, ui)) return fail();
-                if (in.ui_color_alpha && !make_resource(in.ui_color_alpha, in.ui_color_alpha_state, ui)) return fail();
+                if (in.ui_alpha && !make_resource(in.ui_alpha, in.ui_alpha_state, ui))
+                    return fail();
+                if (in.ui_color_alpha && !make_resource(in.ui_color_alpha, in.ui_color_alpha_state, ui))
+                    return fail();
                 // Explicit null tags remove a UI representation from the preceding frame.
                 sl::ResourceTag tags[] = {
                     {&depth, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilPresent, &render},
                     {&motion, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &render},
                     {&hudless, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, &output},
                     {in.ui_alpha ? &ui : nullptr, sl::kBufferTypeUIAlpha, sl::ResourceLifecycle::eValidUntilPresent,
-                        in.ui_alpha ? &output : nullptr},
-                    {in.ui_color_alpha ? &ui : nullptr, sl::kBufferTypeUIColorAndAlpha, sl::ResourceLifecycle::eValidUntilPresent,
-                        in.ui_color_alpha ? &output : nullptr},
+                     in.ui_alpha ? &output : nullptr},
+                    {in.ui_color_alpha ? &ui : nullptr, sl::kBufferTypeUIColorAndAlpha,
+                     sl::ResourceLifecycle::eValidUntilPresent, in.ui_color_alpha ? &output : nullptr},
                 };
                 const bool ok = sl_.set_tag_for_frame(*current_, vp, tags, 5, list.native_handle()) == sl::Result::eOk;
                 list.invalidate_bound_state();
-                if (!ok) return fail();
+                if (!ok)
+                    return fail();
                 tagged_ = true;
                 return true;
             }
 
             bool prepare_present() override {
-                if (!caps_.dlss_frame_generation) return false;
-                if (config_.multiplier <= 1) return true;
-                if (!current_ || !tagged_ || prepared_) return suspend();
+                if (!caps_.dlss_frame_generation)
+                    return false;
+                if (config_.multiplier <= 1)
+                    return true;
+                if (!current_ || !tagged_ || prepared_)
+                    return suspend();
                 prepared_ = true;
                 return true;
             }
 
             frame_gen_state state() override {
                 frame_gen_state s;
-                if (!caps_.dlss_frame_generation) { s.status = "unsupported"; return s; }
+                if (!caps_.dlss_frame_generation) {
+                    s.status = "unsupported";
+                    return s;
+                }
                 sl::DLSSGState st{};
                 if (get_dlssg_state_(sl::ViewportHandle(viewport), st, nullptr) != sl::Result::eOk) {
-                    s.status = "state query failed"; return s;
+                    s.status = "state query failed";
+                    return s;
                 }
                 s.configured_multiplier = config_.multiplier;
                 s.tagged = tagged_;
@@ -399,15 +442,18 @@ namespace conduit::vendor {
                 s.vsync_supported = st.bIsVsyncSupportAvailable == sl::Boolean::eTrue;
                 s.dynamic_supported = st.bIsDynamicMFGSupported == sl::Boolean::eTrue;
                 s.estimated_vram = st.estimatedVRAMUsageInBytes;
-                s.status = config_.multiplier <= 1 ? "off" : !tagged_ ? "no valid frame inputs" :
-                    s.active ? "ok" : "status " + std::to_string(static_cast<uint32_t>(st.status));
+                s.status = config_.multiplier <= 1 ? "off"
+                           : !tagged_              ? "no valid frame inputs"
+                           : s.active              ? "ok"
+                                                   : "status " + std::to_string(static_cast<uint32_t>(st.status));
                 return s;
             }
 
             bool set_mode(bool enabled, bool boost, uint32_t frame_limit_us) override {
                 if (!caps_.reflex)
                     return false;
-                if (!enabled && config_.multiplier > 1 && !suspend()) return false;
+                if (!enabled && config_.multiplier > 1 && !suspend())
+                    return false;
                 sl::ReflexOptions o{};
                 o.mode = enabled ? (boost ? sl::ReflexMode::eLowLatencyWithBoost : sl::ReflexMode::eLowLatency)
                                  : sl::ReflexMode::eOff;

@@ -53,7 +53,8 @@ namespace conduit::detail {
             return out;
         }
         bool decode(std::span<const uint8_t> data) {
-            if (data.size() < 8 || data.size() > budget || data[0] != 'C' || data[1] != 'G' || data[2] != 'L' || data[3] != '1')
+            if (data.size() < 8 || data.size() > budget || data[0] != 'C' || data[1] != 'G' || data[2] != 'L' ||
+                data[3] != '1')
                 return false;
             const uint32_t count = read(data.data() + 4);
             if (count > 4096)
@@ -63,9 +64,11 @@ namespace conduit::detail {
             for (uint32_t i = 0; i < count; ++i) {
                 if (data.size() - pos < 12)
                     return false;
-                const uint32_t ks = read(data.data() + pos), format = read(data.data() + pos + 4), bs = read(data.data() + pos + 8);
+                const uint32_t ks = read(data.data() + pos), format = read(data.data() + pos + 4),
+                               bs = read(data.data() + pos + 8);
                 pos += 12;
-                if (!ks || !bs || ks > max_entry || bs > max_entry || ks > data.size() - pos || bs > data.size() - pos - ks)
+                if (!ks || !bs || ks > max_entry || bs > max_entry || ks > data.size() - pos ||
+                    bs > data.size() - pos - ks)
                     return false;
                 std::string key(reinterpret_cast<const char*>(data.data() + pos), ks);
                 pos += ks;
@@ -79,6 +82,7 @@ namespace conduit::detail {
             *this = std::move(candidate);
             return true;
         }
+
     private:
         static constexpr size_t overhead = 64;
         static void append(std::vector<uint8_t>& out, uint32_t v) {

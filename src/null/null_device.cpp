@@ -1,6 +1,8 @@
 #include "backends.hpp"
 #include "common/counters.hpp"
 #include "common/handle_pool.hpp"
+#include "common/fill_range.hpp"
+#include "common/fill_pattern.hpp"
 #include "common/retire_queue.hpp"
 #include "common/state_validator.hpp"
 #include "common/util.hpp"
@@ -717,12 +719,21 @@ namespace conduit {
             device_.validator().expect_buffer(dst, state::copy_dst, "FillBuffer dst");
             ops_.emplace_back([this, dst, offset, size, value] {
                 null_buffer* b = device_.buffers_.get(dst);
-                if (!b || offset + size > b->data.size()) {
-                    device_.report_device_error("FillBuffer out of range");
+                const auto range = b ? detail::fill_range(b->desc.size, offset, size) : std::nullopt;
+                if (!range || !has(b->desc.usage, buffer_usage::copy_dst)) {
+                    device_.report_device_error("FillBuffer: invalid range or usage");
                     return;
                 }
-                for (uint64_t i = 0; i + 4 <= size; i += 4)
-                    std::memcpy(b->data.data() + offset + i, &value, 4);
+                if (!*range)
+                    return;
+                auto* target = b->data.data() + offset;
+                if (!value) {
+                    std::memset(target, 0, static_cast<size_t>(*range));
+                } else {
+                    static thread_local detail::fill_pattern_cache<> cache;
+                    const auto pattern = cache.acquire(static_cast<size_t>(*range / 4), value);
+                    std::memcpy(target, pattern.words.data(), static_cast<size_t>(*range));
+                }
             });
         }
 

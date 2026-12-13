@@ -22,7 +22,8 @@ namespace conduit::vendor {
 #if defined(CONDUIT_HAS_STREAMLINE) && CONDUIT_HAS_STREAMLINE
         vendor_hooks candidate = hooks;
         auto result = make_streamline_session(api, request, candidate, log);
-        if (result) hooks = std::move(candidate);
+        if (result)
+            hooks = std::move(candidate);
         return result;
 #else
         (void)api;
@@ -35,40 +36,47 @@ namespace conduit::vendor {
     }
 
     bool frame_generator::configure_for_swapchain(const swapchain& chain, frame_gen_config cfg) {
-        if (cfg.multiplier <= 1) return suspend();
-        if (!chain.vendor_interposed() || !chain.external_frame_pacing() || chain.is_hdr() ||
-            chain.width() == 0 || chain.height() == 0 || chain.image_count() < 2 ||
-            (cfg.width && cfg.width != chain.width()) || (cfg.height && cfg.height != chain.height()) ||
+        if (cfg.multiplier <= 1)
+            return suspend();
+        if (!chain.vendor_interposed() || !chain.external_frame_pacing() || chain.is_hdr() || chain.width() == 0 ||
+            chain.height() == 0 || chain.image_count() < 2 || (cfg.width && cfg.width != chain.width()) ||
+            (cfg.height && cfg.height != chain.height()) ||
             (cfg.back_buffers && cfg.back_buffers != chain.image_count())) {
             suspend();
             return false;
         }
-        cfg.width = chain.width(); cfg.height = chain.height(); cfg.back_buffers = chain.image_count();
+        cfg.width = chain.width();
+        cfg.height = chain.height();
+        cfg.back_buffers = chain.image_count();
         cfg.vsync = chain.get_present_mode() == present_mode::fifo;
         return configure(cfg);
     }
 
-    const char* validate_frame_gen_inputs(const device& dev, const frame_gen_config& cfg,
-                                          const hudless_inputs& in) {
+    const char* validate_frame_gen_inputs(const device& dev, const frame_gen_config& cfg, const hudless_inputs& in) {
         if (cfg.multiplier < 2 || cfg.back_buffers < 2 || !cfg.width || !cfg.height)
             return "frame generation is not configured";
-        if (!in.dense_motion) return "dense camera and object motion required";
-        if (!in.depth || !in.motion || !in.hudless) return "missing frame generation input";
+        if (!in.dense_motion)
+            return "dense camera and object motion required";
+        if (!in.depth || !in.motion || !in.hudless)
+            return "missing frame generation input";
         if (in.depth == in.motion || in.depth == in.hudless || in.motion == in.hudless ||
             (in.ui_alpha && (in.ui_alpha == in.depth || in.ui_alpha == in.motion || in.ui_alpha == in.hudless)) ||
-            (in.ui_color_alpha && (in.ui_color_alpha == in.depth || in.ui_color_alpha == in.motion ||
-                                   in.ui_color_alpha == in.hudless))) return "aliased frame generation inputs";
+            (in.ui_color_alpha &&
+             (in.ui_color_alpha == in.depth || in.ui_color_alpha == in.motion || in.ui_color_alpha == in.hudless)))
+            return "aliased frame generation inputs";
         auto valid = [&](texture_handle h, state s) -> const texture_desc* {
             const auto* d = dev.get_desc(h);
-            if (!d || d->dim != texture_dim::tex2d || d->samples != 1 || d->depth_or_layers != 1 ||
-                !d->width || !d->height || !has(d->usage, texture_usage::sampled) ||
-                !has(s, state::shader_read_other) || is_write_state(s)) return nullptr;
+            if (!d || d->dim != texture_dim::tex2d || d->samples != 1 || d->depth_or_layers != 1 || !d->width ||
+                !d->height || !has(d->usage, texture_usage::sampled) || !has(s, state::shader_read_other) ||
+                is_write_state(s))
+                return nullptr;
             return d;
         };
         auto* d = valid(in.depth, in.depth_state);
         auto* m = valid(in.motion, in.motion_state);
         auto* h = valid(in.hudless, in.hudless_state);
-        if (!d || !m || !h) return "invalid input descriptor or shader-read state";
+        if (!d || !m || !h)
+            return "invalid input descriptor or shader-read state";
         if (!(is_depth_format(d->format) || d->format == format::r32_float || d->format == format::r16_float))
             return "unsupported depth format";
         if (m->format != format::rg16_float && m->format != format::rg32_float)
@@ -84,8 +92,10 @@ namespace conduit::vendor {
         };
         if (h->width != cfg.width || h->height != cfg.height || !color(h->format))
             return "HUD-less color must match the output extent";
-        if (in.ui_alpha && in.ui_color_alpha) return "choose exactly one UI input representation";
-        if (cfg.ui_recomposition && !in.ui_alpha && !in.ui_color_alpha) return "UI recomposition requires UI data";
+        if (in.ui_alpha && in.ui_color_alpha)
+            return "choose exactly one UI input representation";
+        if (cfg.ui_recomposition && !in.ui_alpha && !in.ui_color_alpha)
+            return "UI recomposition requires UI data";
         if (in.ui_alpha) {
             auto* u = valid(in.ui_alpha, in.ui_alpha_state);
             if (!u || u->width != cfg.width || u->height != cfg.height ||
@@ -95,18 +105,24 @@ namespace conduit::vendor {
         if (in.ui_color_alpha) {
             auto* u = valid(in.ui_color_alpha, in.ui_color_alpha_state);
             if (!u || u->width != cfg.width || u->height != cfg.height || !color(u->format) ||
-                u->format == format::rgb10a2_unorm) return "invalid UI color and alpha";
+                u->format == format::rgb10a2_unorm)
+                return "invalid UI color and alpha";
         }
         const auto& c = in.camera;
         if (!(std::isfinite(c.near_plane) && std::isfinite(c.far_plane) && c.near_plane > 0 &&
               c.far_plane > c.near_plane && std::isfinite(c.fov_y) && c.fov_y > 0 && c.fov_y < 3.141593f &&
               std::isfinite(c.aspect) && c.aspect > 0 && std::isfinite(in.jitter_x) && std::isfinite(in.jitter_y) &&
               std::isfinite(in.motion_scale_x) && in.motion_scale_x != 0 && std::isfinite(in.motion_scale_y) &&
-              in.motion_scale_y != 0 && std::isfinite(in.invalid_motion_value))) return "invalid camera or motion constants";
+              in.motion_scale_y != 0 && std::isfinite(in.invalid_motion_value)))
+            return "invalid camera or motion constants";
         for (const auto* mat : {&c.view_to_clip, &c.clip_to_view, &c.clip_to_prev_clip, &c.prev_clip_to_clip})
-            for (float v : mat->m) if (!std::isfinite(v)) return "nonfinite camera matrix";
+            for (float v : mat->m)
+                if (!std::isfinite(v))
+                    return "nonfinite camera matrix";
         for (const auto* v : {&c.position, &c.up, &c.right, &c.forward})
-            for (float x : *v) if (!std::isfinite(x)) return "nonfinite camera vector";
+            for (float x : *v)
+                if (!std::isfinite(x))
+                    return "nonfinite camera vector";
         return nullptr;
     }
 

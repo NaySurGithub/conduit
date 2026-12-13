@@ -576,7 +576,8 @@ namespace conduit::webgpu {
     std::optional<bool> webgpu_device::next_frame_ready() {
         const uint64_t depth = (std::max)(1u, options_.frames_in_flight);
         const uint64_t next = frame_ + 1;
-        if (next <= depth) return true;
+        if (next <= depth)
+            return true;
         return wait_fence(frame_fence_, next - depth, 0);
     }
 
@@ -775,7 +776,8 @@ namespace conduit::webgpu {
                         if (r.set != set || r.binding != e.binding || !kind_matches(e.type, r.kind))
                             continue;
                         if (e.type == binding_type::sampled_texture) {
-                            if (used && entry.rhi.view_dim != r.dim) return nullptr;
+                            if (used && entry.rhi.view_dim != r.dim)
+                                return nullptr;
                             entry.rhi.view_dim = r.dim;
                         }
                         used = true;
@@ -935,7 +937,8 @@ namespace conduit::webgpu {
                 }
                 n.textureView =
                     view_of(*t, src->texture.range, le.view_dim, src->texture.format, src->texture.stencil, false);
-                if (!n.textureView) return nullptr;
+                if (!n.textureView)
+                    return nullptr;
                 break;
             }
             case binding_type::sampler: {

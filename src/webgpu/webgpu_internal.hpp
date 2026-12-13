@@ -212,7 +212,8 @@ namespace conduit::webgpu {
         bind_group() = default;
         bind_group(bind_group&& o) noexcept
             : layout(o.layout), entries(std::move(o.entries)), per_frame(o.per_frame),
-              external_texture(o.external_texture), surface_epoch(o.surface_epoch), first_layout(o.first_layout.load(std::memory_order_relaxed)), first(std::move(o.first)),
+              external_texture(o.external_texture), surface_epoch(o.surface_epoch),
+              first_layout(o.first_layout.load(std::memory_order_relaxed)), first(std::move(o.first)),
               others(std::move(o.others)) {}
         bind_group& operator=(bind_group&& o) noexcept {
             layout = o.layout;

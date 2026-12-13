@@ -1,6 +1,8 @@
 #include <conduit/submission.hpp>
 #include "common/command_state.hpp"
 #include "common/reusable_scratch.hpp"
+#include "common/fill_range.hpp"
+#include "common/fill_pattern.hpp"
 #include "gles/gles_internal.hpp"
 #include "gles/webgl_buffer_policy.hpp"
 #ifdef __EMSCRIPTEN__
@@ -16,9 +18,8 @@
 #ifdef __EMSCRIPTEN__
 // WebGL exposes readback via getBufferSubData, not GLES buffer mapping. Only used for explicit
 // readback and otherwise-illegal cross-class GPU copies; normal CPU uploads never take this path.
-EM_JS(void, conduit_webgl_read_buffer, (int offset, int bytes, void* destination), {
-    GLctx.getBufferSubData(0x8F36, offset, HEAPU8, destination >>> 0, bytes);
-});
+EM_JS(void, conduit_webgl_read_buffer, (int offset, int bytes, void* destination),
+      { GLctx.getBufferSubData(0x8F36, offset, HEAPU8, destination >>> 0, bytes); });
 #endif
 
 namespace conduit::gles {
@@ -311,8 +312,7 @@ namespace conduit::gles {
         }
         // Consecutive draw records imply that no state (or barrier/debug boundary) changed.
         if (last_op_ == op_draw_indexed_indirect && device_.options_.merge_adjacent_indirect_draws &&
-            device_.features().multi_draw_indirect &&
-            stream_.patch_tail<p_indirect>([&](p_indirect& previous) {
+            device_.features().multi_draw_indirect && stream_.patch_tail<p_indirect>([&](p_indirect& previous) {
                 indexed_draw_range run{previous.args, previous.offset, previous.max_draws, previous.stride};
                 if (!merge_indexed_draw_ranges(run, {args, offset, max_draws, stride}, INT32_MAX))
                     return false;
@@ -582,8 +582,8 @@ namespace conduit::gles {
                 }
                 case op_push_constants: {
                     const auto a = take<p_push>(p, bytes);
-                    if (a.offset <= push_.size() && a.bytes <= push_.size() - a.offset &&
-                        a.bytes && std::memcmp(push_.data() + a.offset, p + bytes, a.bytes) != 0) {
+                    if (a.offset <= push_.size() && a.bytes <= push_.size() - a.offset && a.bytes &&
+                        std::memcmp(push_.data() + a.offset, p + bytes, a.bytes) != 0) {
                         std::memcpy(push_.data() + a.offset, p + bytes, a.bytes);
                         push_dirty_ = true;
                     }
@@ -727,8 +727,8 @@ namespace conduit::gles {
                                 dev_.report_once("WebGL cross-class buffer readback failed");
                                 return;
                             }
-                            gl_.glBufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(a.dst_offset + pos),
-                                                count, temp.data());
+                            gl_.glBufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(a.dst_offset + pos), count,
+                                                temp.data());
                             if (!d->shadow.empty())
                                 std::memcpy(d->shadow.data() + a.dst_offset + pos, temp.data(), count);
                         }
@@ -746,7 +746,7 @@ namespace conduit::gles {
 #ifdef __EMSCRIPTEN__
                     dev_.bind_transfer_buffer(GL_COPY_READ_BUFFER, s->gl);
                     conduit_webgl_read_buffer(static_cast<int>(a.src_offset), static_cast<int>(size),
-                                               d->shadow.data() + a.dst_offset);
+                                              d->shadow.data() + a.dst_offset);
                     if (gl_.glGetError() != GL_NO_ERROR)
                         dev_.report_once("WebGL buffer readback failed");
                     return;
@@ -770,13 +770,17 @@ namespace conduit::gles {
                 buffer* b = dev_.buffer_of(a.dst);
                 if (!b)
                     return;
-                const uint64_t offset = std::min(a.offset, b->size);
-                const uint64_t size = std::min(a.size ? a.size : b->size, b->size - offset) & ~3ull;
+                const auto range = detail::fill_range(b->desc.size, a.offset, a.size);
+                if (!range || !has(b->desc.usage, buffer_usage::copy_dst)) {
+                    dev_.report_error("FillBuffer: invalid range or usage");
+                    return;
+                }
+                const uint64_t offset = a.offset, size = *range;
                 if (!size)
                     return;
-                static thread_local detail::reusable_scratch<uint32_t> fill_scratch;
-                auto words = fill_scratch.acquire(static_cast<size_t>(size / 4));
-                std::fill_n(words.data(), words.size(), a.value);
+                static thread_local detail::fill_pattern_cache<> cache;
+                const auto pattern = cache.acquire(static_cast<size_t>(size / 4), a.value);
+                const auto words = pattern.words;
                 if (b->gl) {
                     dev_.bind_transfer_buffer(GL_COPY_WRITE_BUFFER, b->gl);
                     gl_.glBufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(offset),
@@ -1500,8 +1504,8 @@ namespace conduit::gles {
                 if (a.set >= max_bind_groups)
                     return;
                 bound& b = sets_[a.set];
-                const auto update = detail::update_group_offsets(b.group != a.group, b.offsets, b.offset_count,
-                                                                 offsets, a.count);
+                const auto update =
+                    detail::update_group_offsets(b.group != a.group, b.offsets, b.offset_count, offsets, a.count);
                 if (update == detail::group_update::none)
                     return;
                 if (update == detail::group_update::full) {
@@ -1933,7 +1937,7 @@ namespace conduit::gles {
                     for (uint32_t remaining = a.max_draws; remaining;) {
                         const uint32_t n = std::min(remaining, static_cast<uint32_t>(INT32_MAX));
                         gl_.glMultiDrawElementsIndirect(pipeline_->topology, type, gl_offset(offset),
-                                                       static_cast<GLsizei>(n), static_cast<GLsizei>(stride));
+                                                        static_cast<GLsizei>(n), static_cast<GLsizei>(stride));
                         remaining -= n;
                         if (remaining)
                             offset += static_cast<uint64_t>(n) * stride;

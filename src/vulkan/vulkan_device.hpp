@@ -245,7 +245,10 @@ namespace conduit::vk {
                              uint64_t dst_offset) override;
         void begin_debug_label(const char* name, uint32_t rgba) override;
         void end_debug_label() override;
-        void* native_handle() override { flush_vertex_bindings(); return cmd_; }
+        void* native_handle() override {
+            flush_vertex_bindings();
+            return cmd_;
+        }
         void invalidate_bound_state() override;
 
         int open_labels() const { return open_labels_; }

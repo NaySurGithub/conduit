@@ -479,11 +479,20 @@ namespace conduit::gles {
         void bind_transfer_buffer(GLenum target, GLuint buffer) {
             GLuint* bound = nullptr;
             switch (target) {
-            case GL_COPY_READ_BUFFER: bound = &cache_.copy_read_buffer; break;
-            case GL_COPY_WRITE_BUFFER: bound = &cache_.copy_write_buffer; break;
-            case GL_DRAW_INDIRECT_BUFFER: bound = &cache_.draw_indirect_buffer; break;
-            case GL_DISPATCH_INDIRECT_BUFFER: bound = &cache_.dispatch_indirect_buffer; break;
-            default: break;
+            case GL_COPY_READ_BUFFER:
+                bound = &cache_.copy_read_buffer;
+                break;
+            case GL_COPY_WRITE_BUFFER:
+                bound = &cache_.copy_write_buffer;
+                break;
+            case GL_DRAW_INDIRECT_BUFFER:
+                bound = &cache_.draw_indirect_buffer;
+                break;
+            case GL_DISPATCH_INDIRECT_BUFFER:
+                bound = &cache_.dispatch_indirect_buffer;
+                break;
+            default:
+                break;
             }
             if (bound && *bound == buffer)
                 return;
@@ -492,7 +501,10 @@ namespace conduit::gles {
                 *bound = buffer;
         }
         // A range in a transient uniform page, valid for the whole replay stream.
-        struct push_range { GLuint buffer; uint64_t offset; };
+        struct push_range {
+            GLuint buffer;
+            uint64_t offset;
+        };
         push_range push_alloc(uint64_t bytes);
         void present_texture(texture_handle texture, gl_surface& surface, present_mode mode);
         void execute(const std::vector<detail::command_bytes>& streams, const std::vector<fence_op>& waits,

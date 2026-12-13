@@ -445,8 +445,8 @@ namespace conduit {
             // Browser WebGPU candidates are admitted only after a hardware
             // device and canvas smoke test. Prefer the modern backend while
             // still honoring explicit choices and failure history.
-            if (system.browser() && c.adapter.api == api::webgpu && c.have_caps &&
-                c.caps.features.compute_dispatch && !is_software(c.adapter)) {
+            if (system.browser() && c.adapter.api == api::webgpu && c.have_caps && c.caps.features.compute_dispatch &&
+                !is_software(c.adapter)) {
                 c.score += 250;
                 c.terms.push_back({250, "validated hardware WebGPU for browser workloads"});
             }
@@ -613,9 +613,9 @@ namespace conduit {
             decide("async pipelines", off_thread, true,
                    off_thread ? "pipelines compile off the render thread; a draw is skipped rather than stalled"
                               : "this api compiles pipelines where it is asked to");
-        p.pipeline_threads = off_thread ? detail::pipeline_worker_count(system.logical_cores,
-                                                                         system.performance_cores,
-                                                                         constrained) : 1u;
+        p.pipeline_threads =
+            off_thread ? detail::pipeline_worker_count(system.logical_cores, system.performance_cores, constrained)
+                       : 1u;
 
         // memory: stay under what the gpu can hold without paging, and size the upload ring to the tier
         const uint64_t usable = usable_memory(adapter);
@@ -627,7 +627,8 @@ namespace conduit {
         if (load == workload::texture_heavy)
             p.upload_ring_bytes *= 2;
         if (constrained)
-            p.upload_ring_bytes = (std::min)(p.upload_ring_bytes,
+            p.upload_ring_bytes = (std::min)(
+                p.upload_ring_bytes,
                 (system.memory_bytes && system.memory_bytes <= (2ull << 30) ? uint64_t{4} : uint64_t{8}) << 20);
         if (p.memory_budget_bytes)
             p.upload_ring_bytes =
@@ -840,7 +841,8 @@ namespace conduit {
         uint32_t fast = 0;
         for (uint32_t cpu = 0; cpu < cpu_limit; cpu++) {
 #if defined(__linux__)
-            if (have_affinity && !CPU_ISSET(cpu, &allowed)) continue;
+            if (have_affinity && !CPU_ISSET(cpu, &allowed))
+                continue;
 #endif
             const std::string path = "/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/cpuinfo_max_freq";
             uint64_t khz = 0;

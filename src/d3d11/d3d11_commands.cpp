@@ -1,5 +1,7 @@
 #include <conduit/submission.hpp>
 #include "d3d11/d3d11_internal.hpp"
+#include "common/fill_range.hpp"
+#include "common/fill_pattern.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -189,8 +191,12 @@ namespace conduit::d3d11 {
             device_.report_error("FillBuffer: bad handle");
             return;
         }
-        if (!size || offset + size > b->gpu_size)
-            size = b->gpu_size - (std::min)(offset, b->gpu_size);
+        const auto range = detail::fill_range(b->desc.size, offset, size);
+        if (!range || !has(b->desc.usage, buffer_usage::copy_dst)) {
+            device_.report_error("FillBuffer: invalid range or usage");
+            return;
+        }
+        size = *range;
         if (!size)
             return;
         // a raw view clears on the gpu, so nothing is built on the cpu or copied into the command list
@@ -202,13 +208,10 @@ namespace conduit::d3d11 {
                 copy_to_constant(*b, offset, size);
                 return;
             }
-        thread_local std::vector<uint8_t> data;
-        data.assign(static_cast<size_t>(size), 0);
-        if (value)
-            for (size_t i = 0; i + 4 <= data.size(); i += 4)
-                std::memcpy(data.data() + i, &value, 4);
+        static thread_local detail::fill_pattern_cache<> cache;
+        const auto data = cache.acquire(static_cast<size_t>(size / 4), value);
         const D3D11_BOX box{static_cast<UINT>(offset), 0, 0, static_cast<UINT>(offset + size), 1, 1};
-        ctx_->UpdateSubresource(b->main.get(), 0, &box, data.data(), 0, 0);
+        ctx_->UpdateSubresource(b->main.get(), 0, &box, data.words.data(), 0, 0);
         copy_to_constant(*b, offset, size);
     }
 

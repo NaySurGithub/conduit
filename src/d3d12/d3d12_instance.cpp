@@ -392,8 +392,8 @@ namespace conduit::d3d12 {
         f.indexed_indirect = f.compute_dispatch = f.gpu_queue_waits = true;
         f.async_compute = options_.allow_async_compute;
         f.dedicated_copy_queue = true;
-        f.independent_copy_compute = queues_[1].queue && queues_[2].queue &&
-            queues_[1].queue.get() != queues_[2].queue.get();
+        f.independent_copy_compute =
+            queues_[1].queue && queues_[2].queue && queues_[1].queue.get() != queues_[2].queue.get();
         f.timestamp_queries = true;
         f.pipeline_cache_blob = static_cast<bool>(pipeline_library_);
         start_compile_threads();

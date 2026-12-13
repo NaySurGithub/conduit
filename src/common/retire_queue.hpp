@@ -41,7 +41,7 @@ namespace conduit {
             scan_valid_ = false;
         }
 
-        template<class Query> void collect_if_pending(Query&& query) {
+        template <class Query> void collect_if_pending(Query&& query) {
             {
                 std::lock_guard lock(mutex_);
                 if (items_.empty())

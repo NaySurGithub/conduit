@@ -88,7 +88,8 @@ namespace conduit {
             texture_handle last{};
             bool fallback_validated = false;
             for (auto h : entries_) {
-                if ((fallback_validated && h == fallback_) || (last && h == last)) continue;
+                if ((fallback_validated && h == fallback_) || (last && h == last))
+                    continue;
                 const auto* desc = dev.get_desc(h);
                 if (!desc || !has(desc->usage, texture_usage::sampled) || desc->dim != dim_ || desc->samples != 1)
                     return false;

@@ -20,9 +20,8 @@ namespace conduit {
     constexpr bool valid_indexed_draw_range(const buffer_desc& buffer, const indexed_draw_range& range) {
         const uint32_t stride = indexed_draw_stride(range.stride);
         constexpr uint64_t bytes = sizeof(draw_indexed_indirect_command);
-        if (!range.args || !range.count || !has(buffer.usage, buffer_usage::indirect) ||
-            stride < bytes || stride % 4 || range.offset % 4 || range.offset > buffer.size ||
-            buffer.size - range.offset < bytes)
+        if (!range.args || !range.count || !has(buffer.usage, buffer_usage::indirect) || stride < bytes || stride % 4 ||
+            range.offset % 4 || range.offset > buffer.size || buffer.size - range.offset < bytes)
             return false;
         return static_cast<uint64_t>(range.count - 1) <= (buffer.size - range.offset - bytes) / stride;
     }
@@ -34,7 +33,8 @@ namespace conduit {
         const uint32_t stride = indexed_draw_stride(first.stride);
         if (!first.args || first.args != next.args || !first.count || !next.count ||
             stride != indexed_draw_stride(next.stride) || stride < sizeof(draw_indexed_indirect_command) ||
-            stride % 4 || first.offset % 4 || next.offset % 4 || first.count > limit || next.count > limit - first.count ||
+            stride % 4 || first.offset % 4 || next.offset % 4 || first.count > limit ||
+            next.count > limit - first.count ||
             static_cast<uint64_t>(first.count) > ((std::numeric_limits<uint64_t>::max)() - first.offset) / stride ||
             first.offset + static_cast<uint64_t>(first.count) * stride != next.offset)
             return false;
@@ -50,6 +50,7 @@ namespace conduit {
         std::span<const indexed_draw_range> ranges() const { return ranges_; }
         // All ranges are validated before any draw is recorded. The graphics state must already be bound.
         bool record(device& dev, command_list& list) const;
+
     private:
         std::vector<indexed_draw_range> ranges_;
     };
@@ -98,11 +99,14 @@ namespace conduit {
         bool acquire(device& dev);
         bool uses_copy_queue() const { return dedicated_; }
         size_t copy_count() const { return copies_.size(); }
+        size_t recorded_copy_count() const { return recorded_copies_; }
         bool pending() const { return pending_; }
+
     private:
         std::vector<buffer_upload> copies_;
         std::vector<buffer_barrier> before_, after_;
         std::vector<size_t> order_;
+        size_t recorded_copies_ = 0;
         fence_op completion_{};
         device* owner_ = nullptr;
         bool pending_ = false, dedicated_ = false;
@@ -128,17 +132,19 @@ namespace conduit {
         // Accepts one additional dependency, such as a dedicated copy batch.
         // Always submits the graphics list, even if the chain is disabled.
         void submit_graphics(device& dev, command_list& list, fence_op extra = {}, bool wait_for_swapchain = true);
-        void submit_graphics(device& dev, std::span<command_list* const> lists, fence_op extra = {}, bool wait_for_swapchain = true);
+        void submit_graphics(device& dev, std::span<command_list* const> lists, fence_op extra = {},
+                             bool wait_for_swapchain = true);
         // Explicit independent graphics work. Neither waits on nor replaces the
         // pending compute result; the final join is still mandatory. Caller owns
         // resource dependency analysis, including any swapchain usage.
-        bool submit_independent_graphics(device& dev, std::span<command_list* const> lists,
-                                         fence_op extra = {}, bool wait_for_swapchain = true);
+        bool submit_independent_graphics(device& dev, std::span<command_list* const> lists, fence_op extra = {},
+                                         bool wait_for_swapchain = true);
         // Release the shared terrain resources at the last consumer, before
         // graphics-only postprocessing. The next submit_graphics is the tail;
         // it does not move the compute dependency to the end of that tail.
-        bool submit_graphics_release(device& dev, std::span<command_list* const> lists,
-                                     fence_op extra = {}, bool wait_for_swapchain = true);
+        bool submit_graphics_release(device& dev, std::span<command_list* const> lists, fence_op extra = {},
+                                     bool wait_for_swapchain = true);
+
     private:
         device* owner_ = nullptr;
         fence_handle graphics_, compute_;
@@ -176,8 +182,9 @@ namespace conduit {
         parallel_recorder& operator=(const parallel_recorder&) = delete;
         // A null entry means allocation failed. Do not submit a partial dependent workload.
         std::span<command_list* const> record(device& dev, queue_type queue, std::span<const recording_job> jobs,
-                                             bool independent = false);
+                                              bool independent = false);
         uint32_t workers() const;
+
     private:
         struct impl;
         std::unique_ptr<impl> impl_;

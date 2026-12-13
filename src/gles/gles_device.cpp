@@ -336,8 +336,8 @@ namespace conduit::gles {
             GLint binary_formats = 0;
             if (gl_.glProgramBinary && gl_.glGetProgramBinary && gl_.glProgramParameteri)
                 gl_.glGetIntegerv(0x87FE /* GL_NUM_PROGRAM_BINARY_FORMATS */, &binary_formats);
-            caps_.features.pipeline_cache_blob = binary_formats > 0 &&
-                (options_.cache_gles_program_binaries || !options_.pipeline_cache_data.empty());
+            caps_.features.pipeline_cache_blob =
+                binary_formats > 0 && (options_.cache_gles_program_binaries || !options_.pipeline_cache_data.empty());
             if (caps_.features.pipeline_cache_blob && !options_.pipeline_cache_data.empty())
                 binary_cache_.decode(options_.pipeline_cache_data);
             options_.pipeline_cache_data = {};

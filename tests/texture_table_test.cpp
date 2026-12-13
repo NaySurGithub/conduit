@@ -5,7 +5,13 @@
 
 using namespace conduit;
 static int failures = 0;
-#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (false)
+#define CHECK(x)                                                                                                       \
+    do {                                                                                                               \
+        if (!(x)) {                                                                                                    \
+            std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x);                                                  \
+            ++failures;                                                                                                \
+        }                                                                                                              \
+    } while (false)
 
 int main() {
     auto instance = create_instance(api::none);

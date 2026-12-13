@@ -9,10 +9,11 @@
 namespace conduit::detail {
     // Reuses storage for fully overwritten scratch data. Oversized one-off requests
     // are released at scope exit; no scratch is shared with asynchronous consumers.
-    template<class T, size_t RetainBytes = 16u << 20> class reusable_scratch {
+    template <class T, size_t RetainBytes = 16u << 20> class reusable_scratch {
         static_assert(std::is_trivially_copyable_v<T> && std::is_trivially_default_constructible_v<T>);
         std::unique_ptr<T[]> cached_;
         size_t capacity_ = 0;
+
     public:
         struct lease {
             std::unique_ptr<T[]> temporary;

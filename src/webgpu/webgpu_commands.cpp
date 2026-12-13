@@ -1,6 +1,7 @@
 #include <conduit/submission.hpp>
 #include "webgpu/webgpu_internal.hpp"
 #include "webgpu/webgpu_rect_policy.hpp"
+#include "common/fill_range.hpp"
 
 #include <cstdio>
 #include <bit>
@@ -212,8 +213,13 @@ namespace conduit::webgpu {
             device_.report_error("FillBuffer: webgpu can only clear to zero");
             return;
         }
-        wgpuCommandEncoderClearBuffer(encoder_.get(), b->native.get(), offset,
-                                      size ? align_up(size, 4) : WGPU_WHOLE_SIZE);
+        const auto range = detail::fill_range(b->desc.size, offset, size);
+        if (!range || !has(b->desc.usage, buffer_usage::copy_dst)) {
+            device_.report_error("FillBuffer: invalid range or usage");
+            return;
+        }
+        if (*range)
+            wgpuCommandEncoderClearBuffer(encoder_.get(), b->native.get(), offset, *range);
     }
 
     void webgpu_command_list::resolve_texture(texture_handle dst, texture_handle src) {
@@ -475,7 +481,8 @@ namespace conduit::webgpu {
         vertex_dirty_ = 0;
         if (viewport_dirty_ && viewport_set_) {
             viewport v = viewport_;
-            if (!clip_viewport(v, pass_width_, pass_height_)) return false;
+            if (!clip_viewport(v, pass_width_, pass_height_))
+                return false;
             const viewport& o = sent_viewport_;
             if (!viewport_sent_ || v.x != o.x || v.y != o.y || v.width != o.width || v.height != o.height ||
                 v.min_depth != o.min_depth || v.max_depth != o.max_depth) {
@@ -487,7 +494,8 @@ namespace conduit::webgpu {
         }
         if (scissor_dirty_ && scissor_set_) {
             rect r = scissor_;
-            if (!clip_scissor(r, pass_width_, pass_height_)) return false;
+            if (!clip_scissor(r, pass_width_, pass_height_))
+                return false;
             const rect& o = sent_scissor_;
             if (!scissor_sent_ || r.x != o.x || r.y != o.y || r.width != o.width || r.height != o.height) {
                 wgpuRenderPassEncoderSetScissorRect(render_.get(), static_cast<uint32_t>(r.x),

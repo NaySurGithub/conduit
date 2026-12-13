@@ -1,5 +1,6 @@
 #include <conduit/submission.hpp>
 #include "metal/metal_internal.hpp"
+#include "common/fill_range.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -249,8 +250,12 @@ namespace conduit::metal {
             device_.report_error("FillBuffer: bad handle");
             return;
         }
-        if (!size || offset + size > b->size)
-            size = b->size - (std::min)(offset, b->size);
+        const auto range = detail::fill_range(b->desc.size, offset, size);
+        if (!range || !has(b->desc.usage, buffer_usage::copy_dst)) {
+            device_.report_error("FillBuffer: invalid range or usage");
+            return;
+        }
+        size = *range;
         if (!size)
             return;
         const uint8_t byte = static_cast<uint8_t>(value & 0xFF);

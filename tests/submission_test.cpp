@@ -12,10 +12,19 @@
 
 using namespace conduit;
 static int failures = 0;
-#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (false)
-namespace conduit { std::vector<std::string> null_device_take_errors(device&); }
+#define CHECK(x)                                                                                                       \
+    do {                                                                                                               \
+        if (!(x)) {                                                                                                    \
+            std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x);                                                  \
+            ++failures;                                                                                                \
+        }                                                                                                              \
+    } while (false)
+namespace conduit {
+    std::vector<std::string> null_device_take_errors(device&);
+}
 
-static buffer_handle make_buffer(device& dev, uint64_t size, buffer_usage usage, memory_class mem = memory_class::gpu_only) {
+static buffer_handle make_buffer(device& dev, uint64_t size, buffer_usage usage,
+                                 memory_class mem = memory_class::gpu_only) {
     buffer_desc d;
     d.size = size;
     d.usage = usage;
@@ -43,11 +52,17 @@ static void test_ranges() {
     CHECK(run.count == 6);
     detail::command_bytes stream;
     stream.append(uint32_t{10}, run);
-    CHECK(stream.patch_tail<indexed_draw_range>([](auto& r) { r.count = 8; return true; }));
+    CHECK(stream.patch_tail<indexed_draw_range>([](auto& r) {
+        r.count = 8;
+        return true;
+    }));
     indexed_draw_range patched;
     std::memcpy(&patched, stream.data() + sizeof(uint32_t), sizeof(patched));
     CHECK(patched.count == 8 && patched.offset == 0);
-    CHECK(!stream.patch_tail<indexed_draw_range>([](auto& r) { r.count = 0; return false; }));
+    CHECK(!stream.patch_tail<indexed_draw_range>([](auto& r) {
+        r.count = 0;
+        return false;
+    }));
     std::memcpy(&patched, stream.data() + sizeof(uint32_t), sizeof(patched));
     CHECK(patched.count == 8);
     std::mt19937 rng(73);
@@ -57,14 +72,18 @@ static void test_ranges() {
         uint32_t expected = 0, total = 0;
         for (int n = 0; n < 64; ++n) {
             const uint32_t count = 1 + rng() % 8;
-            if (!n || rng() % 4 == 0) { off += 20; ++expected; }
+            if (!n || rng() % 4 == 0) {
+                off += 20;
+                ++expected;
+            }
             CHECK(batch.add({buffer_handle{1}, off, count, 20}));
             off += count * 20;
             total += count;
         }
         CHECK(batch.ranges().size() == expected);
         uint32_t observed = 0;
-        for (const auto& r : batch.ranges()) observed += r.count;
+        for (const auto& r : batch.ranges())
+            observed += r.count;
         CHECK(observed == total);
     }
 }
@@ -75,16 +94,19 @@ static void test_uploads(device& dev, bool prefer_copy) {
     auto dst2 = make_buffer(dev, 256, buffer_usage::copy_src | buffer_usage::copy_dst);
     auto read = make_buffer(dev, 512, buffer_usage::copy_dst, memory_class::readback);
     auto fence = dev.create_fence();
-    for (unsigned i = 0; i < 256; ++i) dev.map(src)[i] = static_cast<uint8_t>(i ^ 0xA5);
+    for (unsigned i = 0; i < 256; ++i)
+        dev.map(src)[i] = static_cast<uint8_t>(i ^ 0xA5);
     dev.flush(src, 0, 256);
     buffer_upload_batch batch;
     CHECK(batch.add({dst, 0, src, 0, 64, state::copy_src}));
     CHECK(batch.add({dst, 64, src, 64, 192, state::copy_src}));
     CHECK(batch.copy_count() == 1);
+    CHECK(batch.add({dst2, 128, src, 128, 64, state::copy_src}));
     CHECK(batch.add({dst2, 0, src, 0, 128, state::copy_src}));
-    CHECK(batch.add({dst2, 128, src, 128, 128, state::copy_src}));
-    CHECK(batch.copy_count() == 2);
+    CHECK(batch.add({dst2, 192, src, 192, 64, state::copy_src}));
+    CHECK(batch.copy_count() == 4);
     CHECK(batch.submit(dev, {fence, 1}, prefer_copy));
+    CHECK(batch.recorded_copy_count() == 2);
     CHECK(batch.uses_copy_queue() == prefer_copy);
     CHECK(!batch.add({dst, 0, src, 0, 4, state::copy_src}));
     CHECK(batch.acquire(dev));
@@ -107,7 +129,8 @@ static void test_uploads(device& dev, bool prefer_copy) {
     CHECK(batch.add({dst, 0, src, 0, 260, state::copy_src}));
     CHECK(!batch.submit(dev, {fence, 2}, prefer_copy));
     CHECK(!batch.add({dst, 0, src, 0, 4, state::depth_read}));
-    for (auto h : {src, dst, dst2, read}) dev.destroy(h);
+    for (auto h : {src, dst, dst2, read})
+        dev.destroy(h);
     dev.destroy(fence);
     dev.wait_idle();
 }
@@ -139,7 +162,11 @@ static void test_gpu_cull(device& dev) {
     dev.submit(queue_type::graphics, cl);
     CHECK(dev.stats().dispatches == dispatches + 2);
     CHECK(null_device_take_errors(dev).empty());
-    dev.destroy(args); dev.destroy(count); dev.destroy(pipe); dev.destroy(layout); dev.destroy(shader);
+    dev.destroy(args);
+    dev.destroy(count);
+    dev.destroy(pipe);
+    dev.destroy(layout);
+    dev.destroy(shader);
     dev.wait_idle();
 }
 
@@ -180,7 +207,12 @@ static void test_fusion(device& dev) {
 }
 
 static void test_parallel(device& dev) {
-    struct context { buffer_handle buffer; uint32_t value; std::atomic<unsigned>* seen; std::thread::id recorder_thread; };
+    struct context {
+        buffer_handle buffer;
+        uint32_t value;
+        std::atomic<unsigned>* seen;
+        std::thread::id recorder_thread;
+    };
     constexpr size_t n = 128;
     parallel_recorder recorder(4);
     std::array<context, n> ctx;
@@ -189,20 +221,22 @@ static void test_parallel(device& dev) {
     for (size_t i = 0; i < n; ++i) {
         ctx[i] = {make_buffer(dev, 16, buffer_usage::copy_dst, memory_class::readback), uint32_t(i), &seen};
         jobs[i] = {[](command_list& cl, void* data) noexcept {
-            auto& c = *static_cast<context*>(data);
-            cl.fill_buffer(c.buffer, 0, 16, c.value);
-            c.recorder_thread = std::this_thread::get_id();
-            // Ensure work is long enough for the persistent workers to participate in the regression.
-            if (c.value % 32 == 0)
-                std::this_thread::sleep_for(std::chrono::microseconds(50));
-            c.seen->fetch_add(1, std::memory_order_relaxed);
-        }, &ctx[i]};
+                       auto& c = *static_cast<context*>(data);
+                       cl.fill_buffer(c.buffer, 0, 16, c.value);
+                       c.recorder_thread = std::this_thread::get_id();
+                       // Ensure work is long enough for the persistent workers to participate in the regression.
+                       if (c.value % 32 == 0)
+                           std::this_thread::sleep_for(std::chrono::microseconds(50));
+                       c.seen->fetch_add(1, std::memory_order_relaxed);
+                   },
+                   &ctx[i]};
     }
     for (int i = 0; i < 40; ++i) {
         dev.begin_frame();
         const auto lists = recorder.record(dev, queue_type::graphics, jobs, true);
         CHECK(lists.size() == n);
-        for (auto* list : lists) CHECK(list != nullptr);
+        for (auto* list : lists)
+            CHECK(list != nullptr);
         dev.submit(queue_type::graphics, submit_desc{lists, {}, {}});
         dev.end_frame();
         for (const auto& c : ctx) {
@@ -229,15 +263,18 @@ static void test_parallel(device& dev) {
         dev.begin_frame();
         const auto lists = recorder.record(dev, queue_type::graphics, std::span(jobs).first(count), independent);
         CHECK(lists.size() == count);
-        for (auto* list : lists) CHECK(list != nullptr);
-        if (!lists.empty()) dev.submit(queue_type::graphics, submit_desc{lists, {}, {}});
+        for (auto* list : lists)
+            CHECK(list != nullptr);
+        if (!lists.empty())
+            dev.submit(queue_type::graphics, submit_desc{lists, {}, {}});
         dev.end_frame();
         CHECK(seen.load() == before + count);
         for (size_t i = 0; i < count; ++i) {
             uint32_t value = UINT32_MAX;
             std::memcpy(&value, dev.map(ctx[i].buffer), 4);
             CHECK(value == ctx[i].value);
-            if (!independent || count == 1) CHECK(ctx[i].recorder_thread == std::this_thread::get_id());
+            if (!independent || count == 1)
+                CHECK(ctx[i].recorder_thread == std::this_thread::get_id());
         }
     }
     // Short batches may finish before a worker wakes. Immediately start
@@ -248,10 +285,11 @@ static void test_parallel(device& dev) {
     for (size_t i = 0; i < shortJobs.size(); ++i) {
         shortCtx[i] = {shared, 0, &seen, {}};
         shortJobs[i] = {[](command_list& cl, void* ptr) noexcept {
-            auto& c = *static_cast<context*>(ptr);
-            cl.fill_buffer(c.buffer, 0, 16, c.value);
-            c.seen->fetch_add(1, std::memory_order_relaxed);
-        }, &shortCtx[i]};
+                            auto& c = *static_cast<context*>(ptr);
+                            cl.fill_buffer(c.buffer, 0, 16, c.value);
+                            c.seen->fetch_add(1, std::memory_order_relaxed);
+                        },
+                        &shortCtx[i]};
     }
     for (uint32_t round = 0; round < 2000; ++round) {
         const size_t count = 2 + round % 2;
@@ -261,7 +299,8 @@ static void test_parallel(device& dev) {
         dev.begin_frame();
         const auto lists = recorder.record(dev, queue_type::graphics, std::span(shortJobs).first(count), true);
         CHECK(lists.size() == count);
-        for (auto* list : lists) CHECK(list != nullptr);
+        for (auto* list : lists)
+            CHECK(list != nullptr);
         dev.submit(queue_type::graphics, submit_desc{lists, {}, {}});
         dev.end_frame();
         CHECK(seen.load() == before + count);
@@ -271,7 +310,8 @@ static void test_parallel(device& dev) {
     }
     dev.destroy(shared);
     CHECK(null_device_take_errors(dev).empty());
-    for (const auto& c : ctx) dev.destroy(c.buffer);
+    for (const auto& c : ctx)
+        dev.destroy(c.buffer);
     dev.wait_idle();
 }
 
@@ -283,23 +323,31 @@ static void test_cache() {
     detail::program_binary_cache loaded;
     CHECK(loaded.decode(bytes));
     CHECK(loaded.find("compute source") && loaded.find("compute source")->format == 2);
-    for (size_t i = 0; i < bytes.size(); ++i) CHECK(!loaded.decode(std::span(bytes).first(i)));
+    for (size_t i = 0; i < bytes.size(); ++i)
+        CHECK(!loaded.decode(std::span(bytes).first(i)));
     CHECK(loaded.find("vertex source") != nullptr);
     loaded.erase("vertex source");
     CHECK(!loaded.find("vertex source"));
     CHECK(!loaded.insert("", {0, {1}}));
-    auto path = std::filesystem::temp_directory_path() /
-                ("conduit-submission-cache-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    auto path =
+        std::filesystem::temp_directory_path() /
+        ("conduit-submission-cache-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     adapter_info info;
-    info.api = api::gles; info.name = "test driver"; info.driver_version = 99;
+    info.api = api::gles;
+    info.name = "test driver";
+    info.driver_version = 99;
     CHECK(save_pipeline_cache_blob(path, info, "test-v1", bytes));
     CHECK(load_pipeline_cache(path, info, "test-v1") == bytes);
     CHECK(load_pipeline_cache(path, info, "test-v2").empty());
-    auto different = info; different.driver_version++;
+    auto different = info;
+    different.driver_version++;
     CHECK(load_pipeline_cache(path, different, "test-v1").empty());
     CHECK(save_pipeline_cache_blob(path, info, "test-v1", std::span(bytes).first(4)));
     CHECK(load_pipeline_cache(path, info, "test-v1").size() == 4);
-    { std::ofstream f(path, std::ios::binary | std::ios::app); f.put('x'); }
+    {
+        std::ofstream f(path, std::ios::binary | std::ios::app);
+        f.put('x');
+    }
     CHECK(load_pipeline_cache(path, info, "test-v1").empty());
     std::filesystem::remove(path);
 }

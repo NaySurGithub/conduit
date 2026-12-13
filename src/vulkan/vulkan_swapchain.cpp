@@ -280,8 +280,9 @@ namespace conduit::vk {
             if (!surface_)
                 return false;
             VkBool32 supported = VK_FALSE;
-            if (vkGetPhysicalDeviceSurfaceSupportKHR(dev_.physical_, dev_.queues_[0].family, surface_,
-                                                      &supported) != VK_SUCCESS || !supported)
+            if (vkGetPhysicalDeviceSurfaceSupportKHR(dev_.physical_, dev_.queues_[0].family, surface_, &supported) !=
+                    VK_SUCCESS ||
+                !supported)
                 return false;
             surface_lost_ = false;
             return true;
@@ -357,7 +358,8 @@ namespace conduit::vk {
                 !count)
                 return false;
             std::vector<VkPresentModeKHR> modes(count);
-            if (!surface_result(vkGetPhysicalDeviceSurfacePresentModesKHR(dev_.physical_, surface_, &count, modes.data())))
+            if (!surface_result(
+                    vkGetPhysicalDeviceSurfacePresentModesKHR(dev_.physical_, surface_, &count, modes.data())))
                 return false;
             modes.resize(count);
             auto has = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };

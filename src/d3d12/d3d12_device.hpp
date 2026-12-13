@@ -359,8 +359,9 @@ namespace conduit::d3d12 {
         };
         std::array<std::array<sent_tables, max_bind_groups>, 2> sent_tables_{};
         ID3D12CommandSignature* signature(bool dispatch, uint32_t stride);
-        ID3D12CommandSignature* last_signature_ = nullptr;
-        uint32_t last_signature_key_ = ~0u;
+        ID3D12CommandSignature* dispatch_signature_ = nullptr;
+        ID3D12CommandSignature* draw_signature_ = nullptr;
+        uint32_t draw_signature_stride_ = 0;
         bool have_stencil_ref_ = false;
         std::array<uint32_t, max_push_constant_bytes / 4> push_{};
         std::array<detail::root_constant_cache<max_push_constant_bytes / 4>, 2> sent_push_;
@@ -389,10 +390,13 @@ namespace conduit::d3d12 {
         D3D12_RECT scissor_{};
         bool have_viewport_ = false, have_scissor_ = false;
         std::vector<std::pair<winrt::com_ptr<ID3D12Resource>, winrt::com_ptr<D3D12MA::Allocation>>> temps_;
-        winrt::com_ptr<ID3D12Resource> fill_staging_;
-        winrt::com_ptr<D3D12MA::Allocation> fill_alloc_;
-        uint64_t fill_size_ = 0;
-        uint32_t fill_value_ = 0;
+        struct fill_pattern {
+            winrt::com_ptr<ID3D12Resource> staging;
+            winrt::com_ptr<D3D12MA::Allocation> allocation;
+            uint64_t size = 0;
+            uint32_t value = 0;
+        };
+        fill_pattern zero_fill_, other_fill_;
     };
 
     struct thread_pools {

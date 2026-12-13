@@ -1,6 +1,7 @@
 #include "vulkan/vulkan_device.hpp"
 
 #include "vulkan/vulkan_convert.hpp"
+#include "common/fill_range.hpp"
 #include <conduit/submission.hpp>
 
 #include <algorithm>
@@ -126,7 +127,8 @@ namespace conduit::vk {
                     b.srcStageMask = 0;
                     b.srcAccessMask = 0;
                     // With no queue-family ownership transfer, the release already changed layout.
-                    if (!ownership) b.oldLayout = b.newLayout;
+                    if (!ownership)
+                        b.oldLayout = b.newLayout;
                 }
             }
             b.image = tex->image;
@@ -335,9 +337,16 @@ namespace conduit::vk {
             fail("FillBuffer: unknown buffer");
             return;
         }
+        const auto range = detail::fill_range(b->desc.size, offset, size);
+        if (!range || !has(b->desc.usage, buffer_usage::copy_dst)) {
+            fail("FillBuffer: invalid range or usage");
+            return;
+        }
+        if (!*range)
+            return;
         if (device_.use_validator_)
             device_.validator_.expect_buffer(dst, state::copy_dst, "FillBuffer dst");
-        device_.fn_.vkCmdFillBuffer(cmd_, b->buffer, offset, size, value);
+        device_.fn_.vkCmdFillBuffer(cmd_, b->buffer, offset, *range, value);
     }
 
     void cmd_list::resolve_texture(texture_handle dst, texture_handle src) {
@@ -591,9 +600,8 @@ namespace conduit::vk {
             fail("SetBindGroup: expected " + std::to_string(g->dynamic_count) + " dynamic offsets, got " +
                  std::to_string(offsets.size()));
         if (device_.use_validator_)
-            validated_groups_[set].validate(group, device_.validator_, [&] {
-                return device_.validator_.expect_all(g->bound, "SetBindGroup");
-            });
+            validated_groups_[set].validate(group, device_.validator_,
+                                            [&] { return device_.validator_.expect_all(g->bound, "SetBindGroup"); });
         const uint32_t count = std::min<uint32_t>(static_cast<uint32_t>(offsets.size()), max_dynamic_offsets);
         if (groups_[set] == group && dynamic_counts_[set] == count &&
             std::equal(offsets.begin(), offsets.begin() + count, dynamic_offsets_[set].begin()))
@@ -607,8 +615,8 @@ namespace conduit::vk {
     }
 
     void cmd_list::push_constants(const void* data, uint32_t bytes, uint32_t offset) {
-        if (!detail::update_push_bytes(push_.data(), max_push_constant_bytes, push_used_, push_dirty_,
-                                       data, bytes, offset))
+        if (!detail::update_push_bytes(push_.data(), max_push_constant_bytes, push_used_, push_dirty_, data, bytes,
+                                       offset))
             fail("PushConstants exceed the limit or have no data");
     }
 
@@ -753,8 +761,8 @@ namespace conduit::vk {
         if (push_dirty_ && pipeline_.push_bytes) {
             const auto changed = sent_push_.update(std::span(push_).first(pipeline_.push_bytes / 4));
             if (changed.count)
-                device_.fn_.vkCmdPushConstants(cmd_, pipeline_.layout, pipeline_.push_stages,
-                                               changed.first * 4, changed.count * 4, push_.data() + changed.first);
+                device_.fn_.vkCmdPushConstants(cmd_, pipeline_.layout, pipeline_.push_stages, changed.first * 4,
+                                               changed.count * 4, push_.data() + changed.first);
             push_dirty_ = false;
         }
     }
@@ -792,7 +800,8 @@ namespace conduit::vk {
         if (pipeline_pending_)
             return;
         buffer_rec* a = device_.buffers_.get(args);
-        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !have_pipeline_ || !in_rendering_ || !have_index_) {
+        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !have_pipeline_ ||
+            !in_rendering_ || !have_index_) {
             fail("DrawIndexedIndirect: missing buffer, pipeline, index buffer or rendering pass");
             return;
         }
@@ -801,7 +810,8 @@ namespace conduit::vk {
         flush_bindings();
         // Respect the actual hardware limit, including devices that only support one indirect draw.
         const uint32_t limit = device_.caps_.features.multi_draw_indirect
-                                   ? std::max(1u, device_.caps_.limits.max_indirect_draw_count) : 1u;
+                                   ? std::max(1u, device_.caps_.limits.max_indirect_draw_count)
+                                   : 1u;
         for (uint32_t remaining = max_draws; remaining;) {
             const uint32_t n = std::min(remaining, limit);
             device_.fn_.vkCmdDrawIndexedIndirect(cmd_, a->buffer, offset, n, stride);
@@ -822,7 +832,8 @@ namespace conduit::vk {
             return;
         buffer_rec* a = device_.buffers_.get(args);
         buffer_rec* c = device_.buffers_.get(count_buffer);
-        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !c || !have_pipeline_ || !in_rendering_ || !have_index_) {
+        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !c || !have_pipeline_ ||
+            !in_rendering_ || !have_index_) {
             fail("DrawIndexedIndirectCount: missing buffer, pipeline, index buffer or rendering pass");
             return;
         }
@@ -833,7 +844,8 @@ namespace conduit::vk {
             return;
         }
         if (max_draws > device_.caps_.limits.max_indirect_draw_count || count_offset % 4 ||
-            !has(c->desc.usage, buffer_usage::indirect) || count_offset > c->desc.size || c->desc.size - count_offset < 4) {
+            !has(c->desc.usage, buffer_usage::indirect) || count_offset > c->desc.size ||
+            c->desc.size - count_offset < 4) {
             fail("DrawIndexedIndirectCount: invalid count range or device limit");
             return;
         }

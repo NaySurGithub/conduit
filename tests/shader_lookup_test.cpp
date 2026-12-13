@@ -8,10 +8,16 @@
 #include <vector>
 
 using namespace conduit;
-#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); std::abort(); } } while (false)
+#define CHECK(x)                                                                                                       \
+    do {                                                                                                               \
+        if (!(x)) {                                                                                                    \
+            std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x);                                                  \
+            std::abort();                                                                                              \
+        }                                                                                                              \
+    } while (false)
 
 namespace {
-    template<class T> void append(std::vector<uint8_t>& out, T value) {
+    template <class T> void append(std::vector<uint8_t>& out, T value) {
         for (size_t i = 0; i < sizeof(T); ++i)
             out.push_back(static_cast<uint8_t>(value >> (i * 8)));
     }

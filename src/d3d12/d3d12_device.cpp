@@ -185,7 +185,8 @@ namespace conduit::d3d12 {
                 rec.default_uav = buffer_view_pool_.alloc();
                 if (rec.default_uav != UINT32_MAX) {
                     const auto view = buffer_uav(0, desc.size, desc.stride);
-                    device_->CreateUnorderedAccessView(rec.resource.get(), nullptr, &view, buffer_view_pool_.handle(rec.default_uav));
+                    device_->CreateUnorderedAccessView(rec.resource.get(), nullptr, &view,
+                                                       buffer_view_pool_.handle(rec.default_uav));
                 }
             }
         }
@@ -420,11 +421,10 @@ namespace conduit::d3d12 {
     }
 
     void device::release_sampler_table(int index) {
-        if (index < 0) return;
+        if (index < 0)
+            return;
         std::lock_guard lock(sampler_mutex_);
-        sampler_tables_.release(index, [&](uint32_t offset, uint32_t count) {
-            sampler_heap_.free(offset, count);
-        });
+        sampler_tables_.release(index, [&](uint32_t offset, uint32_t count) { sampler_heap_.free(offset, count); });
     }
 
     shader_handle device::create_shader(const shader_desc& desc) {
@@ -468,8 +468,8 @@ namespace conduit::d3d12 {
         rec.dynamic_slot.resize(rec.entries.size());
         for (size_t i = 0; i < rec.entries.size(); ++i) {
             if (rec.entries[i].type == binding_type::uniform_buffer_dynamic) {
-                const auto it = std::lower_bound(rec.dynamic_bindings.begin(), rec.dynamic_bindings.end(),
-                                                 rec.entries[i].binding);
+                const auto it =
+                    std::lower_bound(rec.dynamic_bindings.begin(), rec.dynamic_bindings.end(), rec.entries[i].binding);
                 rec.dynamic_slot[i] = static_cast<uint32_t>(it - rec.dynamic_bindings.begin());
             }
         }
@@ -556,8 +556,7 @@ namespace conduit::d3d12 {
                 }
                 const uint64_t size = e.buffer.size ? e.buffer.size : b->desc.size - e.buffer.offset;
                 if (le.type == binding_type::uniform_buffer_dynamic) {
-                    rec.dynamic_base[layout->dynamic_slot[index]] =
-                        b->address + e.buffer.offset;
+                    rec.dynamic_base[layout->dynamic_slot[index]] = b->address + e.buffer.offset;
                 } else if (le.type == binding_type::uniform_buffer) {
                     cachedCopies.flush(flushCopies);
                     D3D12_CONSTANT_BUFFER_VIEW_DESC cv{b->address + e.buffer.offset,
@@ -565,7 +564,8 @@ namespace conduit::d3d12 {
                     device_->CreateConstantBufferView(&cv, resource_heap_.cpu(rec.table_offset + slot_index));
                 } else if (le.type == binding_type::storage_buffer) {
                     if (b->default_srv != UINT32_MAX && detail::default_buffer_view(b->desc, e.buffer)) {
-                        cachedCopies.push(rec.table_offset + slot_index, buffer_view_pool_.handle(b->default_srv), flushCopies);
+                        cachedCopies.push(rec.table_offset + slot_index, buffer_view_pool_.handle(b->default_srv),
+                                          flushCopies);
                         break;
                     }
                     cachedCopies.flush(flushCopies);
@@ -578,7 +578,8 @@ namespace conduit::d3d12 {
                     continue;
                 } else {
                     if (b->default_uav != UINT32_MAX && detail::default_buffer_view(b->desc, e.buffer)) {
-                        cachedCopies.push(rec.table_offset + slot_index, buffer_view_pool_.handle(b->default_uav), flushCopies);
+                        cachedCopies.push(rec.table_offset + slot_index, buffer_view_pool_.handle(b->default_uav),
+                                          flushCopies);
                         break;
                     }
                     cachedCopies.flush(flushCopies);
@@ -904,8 +905,8 @@ namespace conduit::d3d12 {
         if (!options_.async_pipelines || std::getenv("CONDUIT_SYNC_PIPELINES"))
             return;
         const auto host = conduit::query_system();
-        const uint32_t workers = conduit::detail::pipeline_worker_count(host.logical_cores,
-            host.performance_cores, host.memory_bytes && host.memory_bytes <= (4ull << 30),
+        const uint32_t workers = conduit::detail::pipeline_worker_count(
+            host.logical_cores, host.performance_cores, host.memory_bytes && host.memory_bytes <= (4ull << 30),
             options_.pipeline_threads);
         for (uint32_t i = 0; i < workers; i++)
             compile_threads_.emplace_back([this] { compile_worker(); });
@@ -945,8 +946,10 @@ namespace conduit::d3d12 {
 
     pipeline_status device::get_pipeline_status(pipeline_handle h) const {
         const auto* p = pipelines_.get(h);
-        if (!p) return pipeline_status::invalid;
-        if (!p->build) return (p->pso || p->graph) ? pipeline_status::ready : pipeline_status::failed;
+        if (!p)
+            return pipeline_status::invalid;
+        if (!p->build)
+            return (p->pso || p->graph) ? pipeline_status::ready : pipeline_status::failed;
         const int state = p->build->state.load(std::memory_order_acquire);
         return state == 0 ? pipeline_status::pending : state > 0 ? pipeline_status::ready : pipeline_status::failed;
     }
@@ -1292,8 +1295,10 @@ namespace conduit::d3d12 {
         if (use_validator_)
             validator_.on_destroy(h);
         retire([this, rec = std::move(rec)]() mutable {
-            if (rec.default_srv != UINT32_MAX) buffer_view_pool_.free(rec.default_srv);
-            if (rec.default_uav != UINT32_MAX) buffer_view_pool_.free(rec.default_uav);
+            if (rec.default_srv != UINT32_MAX)
+                buffer_view_pool_.free(rec.default_srv);
+            if (rec.default_uav != UINT32_MAX)
+                buffer_view_pool_.free(rec.default_uav);
             rec = buffer_rec{};
         });
     }
@@ -1311,7 +1316,8 @@ namespace conduit::d3d12 {
                 rtv_pool_.free(v);
             for (auto& [k, v] : rec.views.dsv)
                 dsv_pool_.free(v);
-            if (rec.default_srv != UINT32_MAX) srv_pool_.free(rec.default_srv);
+            if (rec.default_srv != UINT32_MAX)
+                srv_pool_.free(rec.default_srv);
             rec = texture_rec{};
         });
     }
@@ -1553,11 +1559,13 @@ namespace conduit::d3d12 {
     }
 
     std::optional<bool> device::next_frame_ready() {
-        if (in_frame_ || lost()) return false;
+        if (in_frame_ || lost())
+            return false;
         const auto next = static_cast<uint32_t>((frame_ + 1) % options_.frames_in_flight);
         const auto done = completed();
         for (size_t i = 0; i < queue_count; ++i)
-            if (done[i] < slot_serials_[next][i]) return false;
+            if (done[i] < slot_serials_[next][i])
+                return false;
         return true;
     }
 

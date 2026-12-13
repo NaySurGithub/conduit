@@ -61,16 +61,18 @@ namespace conduit::d3d12 {
                 };
                 const auto try_format = [&]() {
 #if defined(CONDUIT_HAS_UWP)
-                    const auto choices = uwp_presentation::candidates(desc_.external_frame_pacing,
-                                                                        device_.instance_info().tearing);
+                    const auto choices =
+                        uwp_presentation::candidates(desc_.external_frame_pacing, device_.instance_info().tearing);
                     HRESULT result = E_FAIL;
                     for (std::size_t i = 0; i < choices.count; ++i) {
                         const auto choice = choices.options[i];
                         sd.Flags = (choice.waitable ? DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0u) |
                                    (choice.tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u);
-                        sd.SwapEffect = choice.discard ? DXGI_SWAP_EFFECT_FLIP_DISCARD : DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+                        sd.SwapEffect =
+                            choice.discard ? DXGI_SWAP_EFFECT_FLIP_DISCARD : DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
                         result = create_chain();
-                        if (SUCCEEDED(result) || result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET)
+                        if (SUCCEEDED(result) || result == DXGI_ERROR_DEVICE_REMOVED ||
+                            result == DXGI_ERROR_DEVICE_RESET)
                             return result;
                     }
                     return result;
@@ -97,7 +99,8 @@ namespace conduit::d3d12 {
                 device_.instance_info().factory->MakeWindowAssociation(hwnd_, DXGI_MWA_NO_ALT_ENTER);
 #endif
                 if (flags_ & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
-                    chain_->SetMaximumFrameLatency(std::min(image_count_ - 1, (std::max)(1u, device_.frames_in_flight())));
+                    chain_->SetMaximumFrameLatency(
+                        std::min(image_count_ - 1, (std::max)(1u, device_.frames_in_flight())));
                     waitable_.attach(chain_->GetFrameLatencyWaitableObject());
                 }
 
@@ -109,11 +112,13 @@ namespace conduit::d3d12 {
                     }
                 }
 #if defined(CONDUIT_HAS_UWP)
-                std::fprintf(stderr, "[conduit] CoreWindow swapchain: %s, buffers=%u, tearing=%s, waitable=%s, mode=%s\n",
+                std::fprintf(stderr,
+                             "[conduit] CoreWindow swapchain: %s, buffers=%u, tearing=%s, waitable=%s, mode=%s\n",
                              sd.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD ? "flip-discard" : "flip-sequential",
                              image_count_, tearing_ ? "yes" : "no", waitable_ ? "yes" : "no",
-                             present_mode_ == present_mode::fifo ? "fifo" :
-                             present_mode_ == present_mode::immediate ? "immediate" : "mailbox");
+                             present_mode_ == present_mode::fifo        ? "fifo"
+                             : present_mode_ == present_mode::immediate ? "immediate"
+                                                                        : "mailbox");
 #endif
                 return wrap_buffers();
             }
@@ -130,8 +135,8 @@ namespace conduit::d3d12 {
                 if (!chain_)
                     return false;
 #if defined(CONDUIT_HAS_UWP)
-                if (uwp_presentation::wait_for_display(present_mode_, desc_.external_frame_pacing,
-                                                       acquired_, static_cast<bool>(waitable_)))
+                if (uwp_presentation::wait_for_display(present_mode_, desc_.external_frame_pacing, acquired_,
+                                                       static_cast<bool>(waitable_)))
 #else
                 if (!acquired_ && waitable_)
 #endif
@@ -188,9 +193,7 @@ namespace conduit::d3d12 {
                 return do_resize();
             }
 
-            void set_present_mode(present_mode mode) override {
-                present_mode_ = desc_.present = mode;
-            }
+            void set_present_mode(present_mode mode) override { present_mode_ = desc_.present = mode; }
             format get_format() const override {
                 return format_ == DXGI_FORMAT_R16G16B16A16_FLOAT ? format::rgba16_float : format::bgra8_unorm;
             }
@@ -204,8 +207,8 @@ namespace conduit::d3d12 {
             }
             bool vendor_interposed() const override {
                 // Streamline's documented query for the underlying native COM interface.
-                static constexpr GUID native_interface{0xadec44e2, 0x61f0, 0x45c3,
-                    {0xad, 0x9f, 0x1b, 0x37, 0x37, 0x92, 0x84, 0xff}};
+                static constexpr GUID native_interface{
+                    0xadec44e2, 0x61f0, 0x45c3, {0xad, 0x9f, 0x1b, 0x37, 0x37, 0x92, 0x84, 0xff}};
                 winrt::com_ptr<IUnknown> underlying;
                 return chain_ && SUCCEEDED(chain_->QueryInterface(native_interface, underlying.put_void())) &&
                        underlying.get() != nullptr;
@@ -225,8 +228,8 @@ namespace conduit::d3d12 {
                 device_.wait_idle();
                 release_buffers();
                 // A failed recreation can leave the chain empty; retry creation instead of dereferencing it.
-                const HRESULT hr = chain_ ? chain_->ResizeBuffers(0, width_, height_, DXGI_FORMAT_UNKNOWN, flags_)
-                                          : E_FAIL;
+                const HRESULT hr =
+                    chain_ ? chain_->ResizeBuffers(0, width_, height_, DXGI_FORMAT_UNKNOWN, flags_) : E_FAIL;
                 if (FAILED(hr)) {
                     device_.report_error("swapchain ResizeBuffers failed (0x" + hex_string(static_cast<uint32_t>(hr)) +
                                          "); building a new swapchain");

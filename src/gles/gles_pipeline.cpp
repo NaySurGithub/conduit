@@ -235,9 +235,10 @@ namespace conduit::gles {
             // Preserve the final layout's binding order and duplicate-binding semantics.
             for (uint32_t binding = 0; binding < l.sets[s].size(); ++binding) {
                 const layout_slot& slot = l.sets[s][binding];
-                if (slot.present && (slot.type == binding_type::uniform_buffer ||
-                    slot.type == binding_type::uniform_buffer_dynamic || slot.type == binding_type::storage_buffer ||
-                    slot.type == binding_type::storage_buffer_rw || slot.type == binding_type::storage_texture_rw))
+                if (slot.present &&
+                    (slot.type == binding_type::uniform_buffer || slot.type == binding_type::uniform_buffer_dynamic ||
+                     slot.type == binding_type::storage_buffer || slot.type == binding_type::storage_buffer_rw ||
+                     slot.type == binding_type::storage_texture_rw))
                     l.resource_bindings[s].push_back(binding);
                 if (slot.present && slot.type == binding_type::uniform_buffer_dynamic)
                     l.dynamic_bindings[s].push_back(binding);
@@ -421,7 +422,8 @@ namespace conduit::gles {
             GLint ok = 0;
             if (!binary_key.empty()) {
                 if (const auto* cached = binary_cache_.find(binary_key)) {
-                    gl_.glProgramBinary(program, cached->format, cached->bytes.data(), static_cast<GLsizei>(cached->bytes.size()));
+                    gl_.glProgramBinary(program, cached->format, cached->bytes.data(),
+                                        static_cast<GLsizei>(cached->bytes.size()));
                     gl_.glGetProgramiv(program, GL_LINK_STATUS, &ok);
                     if (!ok) {
                         binary_cache_.erase(binary_key);

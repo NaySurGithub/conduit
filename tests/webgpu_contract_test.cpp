@@ -30,7 +30,8 @@ int main() {
         badDesc.code = std::span(reinterpret_cast<const uint8_t*>(bad), sizeof(bad) - 1);
         badDesc.entry = "main";
         badDesc.name = "unbound uniform regression";
-        if (dev->create_shader(badDesc)) return 10;
+        if (dev->create_shader(badDesc))
+            return 10;
         const auto layout = dev->create_bind_layout({});
         if (!layout)
             return 2;
@@ -100,15 +101,18 @@ int main() {
         td.usage = WGPUTextureUsage_TextureBinding;
         native.set_surface_texture(surface, wgpuDeviceCreateTexture(native.dev(), &td));
         auto first = native.native_group_for(surfaceGroup, ns);
-        if (!first) return 11;
+        if (!first)
+            return 11;
         wgpuBindGroupAddRef(first);
         native.set_surface_texture(surface, wgpuDeviceCreateTexture(native.dev(), &td));
         auto second = native.native_group_for(surfaceGroup, ns);
         const bool refreshed = second && second != first;
         wgpuBindGroupRelease(first);
-        if (!refreshed) return 12;
+        if (!refreshed)
+            return 12;
         native.set_surface_texture(surface, nullptr);
-        if (native.native_group_for(surfaceGroup, ns)) return 13;
+        if (native.native_group_for(surfaceGroup, ns))
+            return 13;
         dev->destroy(surfaceGroup);
         dev->destroy(surfaceLayout);
         dev->destroy(surface);

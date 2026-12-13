@@ -2,6 +2,8 @@
 #include "d3d12/d3d12_device.hpp"
 
 #include "d3d12/d3d12_convert.hpp"
+#include "common/native_buffer_range.hpp"
+#include "common/fill_range.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -29,8 +31,8 @@ namespace conduit::d3d12 {
             if (whole) {
                 if (const auto before = t.states.uniform()) {
                     if (*before != after) {
-                        out.push_back(make_transition(t.resource.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-                                                      *before, after));
+                        out.push_back(
+                            make_transition(t.resource.get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, *before, after));
                         t.states.assign(t.states.size(), after);
                     }
                     return;
@@ -94,7 +96,8 @@ namespace conduit::d3d12 {
         table_dirty_ = 0;
         bound_tables_ = {};
         sent_tables_ = {};
-        for (auto& cache : sent_push_) cache.reset();
+        for (auto& cache : sent_push_)
+            cache.reset();
         have_stencil_ref_ = false;
         push_.fill(0);
         push_dirty_ = false;
@@ -174,8 +177,8 @@ namespace conduit::d3d12 {
                 // state that parallel graphics/compute recording could race.
                 // In particular COPY_DEST -> UAV -> INDIRECT requires real
                 // transitions within a single dispatch list.
-                const D3D12_RESOURCE_STATES before = handoff && queue_ != bb.src_queue
-                    ? D3D12_RESOURCE_STATE_COMMON : to_states(bb.before, queue_);
+                const D3D12_RESOURCE_STATES before =
+                    handoff && queue_ != bb.src_queue ? D3D12_RESOURCE_STATE_COMMON : to_states(bb.before, queue_);
                 if (before != target)
                     out.push_back(make_transition(buf->resource.get(), 0, before, target));
             } else {
@@ -347,15 +350,23 @@ namespace conduit::d3d12 {
             fail("FillBuffer: unknown buffer");
             return;
         }
+        const auto range = detail::fill_range(b->desc.size, offset, size);
+        if (!range || in_rendering_ || !has(b->desc.usage, buffer_usage::copy_dst)) {
+            fail("FillBuffer: invalid range, usage or rendering pass");
+            return;
+        }
+        size = *range;
+        if (!size)
+            return;
         if (device_.use_validator_)
             device_.validator_.expect_buffer(dst, state::copy_dst, "FillBuffer dst");
-        if (size == ~0ull || size == 0)
-            size = b->desc.size - offset;
 
-        // no fill command in d3d12: stage the pattern in an upload buffer and copy it. The staging buffer stays with
-        // the list, so a fill that repeats every frame allocates and writes it once
-        if (fill_staging_ && fill_value_ == value && fill_size_ >= size) {
-            list_->CopyBufferRegion(b->resource.get(), offset, fill_staging_.get(), 0, size);
+        // Zero counter clears and nonzero fills must not evict each other's
+        // immutable staging allocations. Superseded buffers still live until
+        // this command list has completed on its native queue.
+        auto& pattern = value ? other_fill_ : zero_fill_;
+        if (pattern.staging && pattern.value == value && pattern.size >= size) {
+            list_->CopyBufferRegion(b->resource.get(), offset, pattern.staging.get(), 0, size);
             return;
         }
         const uint64_t staging_size = (std::max<uint64_t>)(size, 64ull << 10);
@@ -380,16 +391,18 @@ namespace conduit::d3d12 {
             fail("FillBuffer: staging map failed");
             return;
         }
-        auto* words = static_cast<uint32_t*>(mapped);
-        std::fill(words, words + staging_size / 4, value);
+        if (!value)
+            std::memset(mapped, 0, static_cast<size_t>(staging_size));
+        else
+            std::fill_n(static_cast<uint32_t*>(mapped), static_cast<size_t>(staging_size / 4), value);
         res->Unmap(0, nullptr);
         list_->CopyBufferRegion(b->resource.get(), offset, res.get(), 0, size);
-        if (fill_staging_)
-            temps_.emplace_back(std::move(fill_staging_), std::move(fill_alloc_));
-        fill_staging_ = std::move(res);
-        fill_alloc_ = std::move(alloc);
-        fill_size_ = staging_size;
-        fill_value_ = value;
+        if (pattern.staging)
+            temps_.emplace_back(std::move(pattern.staging), std::move(pattern.allocation));
+        pattern.staging = std::move(res);
+        pattern.allocation = std::move(alloc);
+        pattern.size = staging_size;
+        pattern.value = value;
     }
 
     void cmd_list::resolve_texture(texture_handle dst, texture_handle src) {
@@ -544,14 +557,20 @@ namespace conduit::d3d12 {
             return;
         pipeline_rec* p = device_.pipelines_.get(handle);
         if (!p) {
+            have_pipeline_ = false;
+            pipeline_pending_ = false;
             fail("SetPipeline: unknown pipeline");
             return;
         }
         if (pass_broken_)
             return;
-        if (p->compute == in_rendering_)
+        if (p->compute == in_rendering_) {
+            have_pipeline_ = false;
+            pipeline_pending_ = false;
             fail(p->compute ? "compute pipeline set inside a rendering pass"
                             : "graphics pipeline set outside a rendering pass");
+            return;
+        }
         ID3D12PipelineState* pso = device_.ready_pipeline(*p);
         if (!pso && !p->graph) {
             // still compiling (or failed): skip draws until the next pipeline rather than stall the frame
@@ -618,9 +637,8 @@ namespace conduit::d3d12 {
             fail("SetBindGroup: expected " + std::to_string(g->dynamic_count) + " dynamic offsets, got " +
                  std::to_string(offsets.size()));
         if (device_.use_validator_)
-            validated_groups_[set].validate(group, device_.validator_, [&] {
-                return device_.validator_.expect_all(g->bound, "SetBindGroup");
-            });
+            validated_groups_[set].validate(group, device_.validator_,
+                                            [&] { return device_.validator_.expect_all(g->bound, "SetBindGroup"); });
         const uint32_t count = std::min<uint32_t>(static_cast<uint32_t>(offsets.size()), max_dynamic_offsets);
         if (groups_[set] == group && dynamic_counts_[set] == count &&
             std::equal(offsets.begin(), offsets.begin() + count, dynamic_offsets_[set].begin()))
@@ -641,8 +659,8 @@ namespace conduit::d3d12 {
     }
 
     void cmd_list::push_constants(const void* data, uint32_t bytes, uint32_t offset) {
-        if (!detail::update_push_bytes(push_.data(), max_push_constant_bytes, push_used_, push_dirty_,
-                                       data, bytes, offset))
+        if (!detail::update_push_bytes(push_.data(), max_push_constant_bytes, push_used_, push_dirty_, data, bytes,
+                                       offset))
             fail("PushConstants exceed the limit or have no data");
     }
 
@@ -666,8 +684,9 @@ namespace conduit::d3d12 {
 
     void cmd_list::set_vertex_buffer(uint32_t slot, buffer_handle buffer, uint64_t offset) {
         buffer_rec* b = device_.buffers_.get(buffer);
-        if (!b || slot >= max_vertex_streams) {
-            fail("SetVertexBuffer: unknown buffer or slot");
+        if (!b || slot >= max_vertex_streams ||
+            !detail::valid_native_buffer_view(b->desc, offset, buffer_usage::vertex, 1)) {
+            fail("SetVertexBuffer: unknown buffer, slot or invalid view range");
             return;
         }
         if (device_.use_validator_)
@@ -685,8 +704,10 @@ namespace conduit::d3d12 {
 
     void cmd_list::set_index_buffer(buffer_handle buffer, index_type type, uint64_t offset) {
         buffer_rec* b = device_.buffers_.get(buffer);
-        if (!b) {
-            fail("SetIndexBuffer: unknown buffer");
+        if (!b || !detail::valid_native_buffer_view(b->desc, offset, buffer_usage::index,
+                                                    type == index_type::u16 ? 2u : 4u)) {
+            have_index_ = false;
+            fail("SetIndexBuffer: unknown buffer or invalid view range");
             return;
         }
         if (device_.use_validator_)
@@ -709,15 +730,18 @@ namespace conduit::d3d12 {
         list_->OMSetStencilRef(value);
     }
 
-    // the device keeps every signature for its lifetime; a list remembers the last one so repeated indirect
-    // calls skip the device's lock and map lookup
+    // Signatures live for the device lifetime. Keep dispatch and draw caches independent.
     ID3D12CommandSignature* cmd_list::signature(bool dispatch, uint32_t stride) {
-        const uint32_t key = dispatch ? 0x80000000u : stride;
-        if (last_signature_ && last_signature_key_ == key)
-            return last_signature_;
-        last_signature_ = device_.signature(dispatch, stride);
-        last_signature_key_ = key;
-        return last_signature_;
+        if (dispatch) {
+            if (!dispatch_signature_)
+                dispatch_signature_ = device_.signature(true, 0);
+            return dispatch_signature_;
+        }
+        if (!draw_signature_ || draw_signature_stride_ != stride) {
+            draw_signature_ = device_.signature(false, stride);
+            draw_signature_stride_ = stride;
+        }
+        return draw_signature_;
     }
 
     void cmd_list::invalidate_bound_state() {
@@ -753,7 +777,8 @@ namespace conduit::d3d12 {
                 list_->SetGraphicsRootSignature(pipeline_.root);
             native_bindings_.update_root(pipeline_.compute, pipeline_.root);
             sent_tables_ = {};
-            for (auto& cache : sent_push_) cache.reset();
+            for (auto& cache : sent_push_)
+                cache.reset();
             if (in_rendering_ && !pipeline_.compute) {
                 list_->IASetPrimitiveTopology(pipeline_.topology);
                 topology_ = pipeline_.topology;
@@ -831,9 +856,11 @@ namespace conduit::d3d12 {
             const auto changed = sent_push_[pipeline_.compute].update(std::span(push_).first(layout.push_bytes / 4));
             if (changed.count) {
                 if (pipeline_.compute)
-                    list_->SetComputeRoot32BitConstants(layout.push, changed.count, push_.data() + changed.first, changed.first);
+                    list_->SetComputeRoot32BitConstants(layout.push, changed.count, push_.data() + changed.first,
+                                                        changed.first);
                 else
-                    list_->SetGraphicsRoot32BitConstants(layout.push, changed.count, push_.data() + changed.first, changed.first);
+                    list_->SetGraphicsRoot32BitConstants(layout.push, changed.count, push_.data() + changed.first,
+                                                         changed.first);
             }
             push_dirty_ = false;
         }
@@ -841,10 +868,10 @@ namespace conduit::d3d12 {
 
     void cmd_list::draw(uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex,
                         uint32_t first_instance) {
-        if (pipeline_pending_)
+        if (pipeline_pending_ || !vertex_count || !instance_count)
             return;
-        if (!have_pipeline_ || !in_rendering_) {
-            fail("Draw without a pipeline or outside a rendering pass");
+        if (!have_pipeline_ || pipeline_.compute || !in_rendering_) {
+            fail("Draw without a graphics pipeline or outside a rendering pass");
             return;
         }
         flush_bindings();
@@ -854,10 +881,15 @@ namespace conduit::d3d12 {
 
     void cmd_list::draw_indexed(uint32_t index_count, uint32_t instance_count, uint32_t first_index,
                                 int32_t vertex_offset, uint32_t first_instance) {
-        if (pipeline_pending_)
+        if (pipeline_pending_ || !index_count || !instance_count)
             return;
-        if (!have_pipeline_ || !in_rendering_ || !have_index_) {
-            fail("DrawIndexed without a pipeline, index buffer or rendering pass");
+        if (!have_pipeline_ || pipeline_.compute || !in_rendering_ || !have_index_) {
+            fail("DrawIndexed without a graphics pipeline, index buffer or rendering pass");
+            return;
+        }
+        const uint32_t element_size = index_view_.Format == DXGI_FORMAT_R16_UINT ? 2u : 4u;
+        if (!detail::valid_native_indexed_range(index_view_.SizeInBytes, element_size, first_index, index_count)) {
+            fail("DrawIndexed: index range exceeds the bound view");
             return;
         }
         flush_bindings();
@@ -872,7 +904,8 @@ namespace conduit::d3d12 {
         if (pipeline_pending_)
             return;
         buffer_rec* a = device_.buffers_.get(args);
-        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !have_pipeline_ || !in_rendering_ || !have_index_) {
+        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !have_pipeline_ ||
+            pipeline_.compute || !in_rendering_ || !have_index_) {
             fail("DrawIndexedIndirect: missing buffer, pipeline, index buffer or rendering pass");
             return;
         }
@@ -898,7 +931,8 @@ namespace conduit::d3d12 {
             return;
         buffer_rec* a = device_.buffers_.get(args);
         buffer_rec* c = device_.buffers_.get(count_buffer);
-        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !c || !have_pipeline_ || !in_rendering_ || !have_index_) {
+        if (!a || !valid_indexed_draw_range(a->desc, {args, offset, max_draws, stride}) || !c || !have_pipeline_ ||
+            pipeline_.compute || !in_rendering_ || !have_index_) {
             fail("DrawIndexedIndirectCount: missing buffer, pipeline, index buffer or rendering pass");
             return;
         }
@@ -922,7 +956,9 @@ namespace conduit::d3d12 {
     }
 
     void cmd_list::dispatch(uint32_t x, uint32_t y, uint32_t z) {
-        if (!have_pipeline_ || in_rendering_) {
+        if (pipeline_pending_)
+            return;
+        if (!have_pipeline_ || !pipeline_.compute || pipeline_.graph || in_rendering_) {
             fail("Dispatch without a compute pipeline or inside a rendering pass");
             return;
         }
@@ -969,8 +1005,11 @@ namespace conduit::d3d12 {
 
     void cmd_list::dispatch_indirect(buffer_handle args, uint64_t offset) {
         buffer_rec* a = device_.buffers_.get(args);
-        if (!a || !have_pipeline_ || in_rendering_) {
-            fail("DispatchIndirect: missing buffer or compute pipeline");
+        if (pipeline_pending_)
+            return;
+        if (!a || !detail::valid_dispatch_arguments(a->desc, offset) || !have_pipeline_ || !pipeline_.compute ||
+            pipeline_.graph || in_rendering_) {
+            fail("DispatchIndirect: invalid argument range or missing compute pipeline");
             return;
         }
         if (device_.use_validator_)

@@ -113,9 +113,9 @@ namespace conduit::vendor {
         bool dynamic_resolution = false;
         bool ui_recomposition = false;
         bool vsync = false;
-        bool adaptive = true; // SDK auto mode may skip generation if slower.
+        bool adaptive = true;            // SDK auto mode may skip generation if slower.
         bool dynamic_multiplier = false; // optional, only when the SDK reports support
-        float dynamic_target_fps = 0; // 0 = display refresh rate
+        float dynamic_target_fps = 0;    // 0 = display refresh rate
         bool operator==(const frame_gen_config&) const = default;
     };
 

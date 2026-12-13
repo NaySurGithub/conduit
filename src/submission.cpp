@@ -41,7 +41,8 @@ namespace conduit {
             const auto& f = dev.caps().features;
             const auto* args = dev.get_desc(job.draws.args);
             if (!f.compute_dispatch || !f.indexed_indirect ||
-                (list.queue() != queue_type::graphics && !(dispatch && list.queue() == queue_type::compute && f.async_compute)) ||
+                (list.queue() != queue_type::graphics &&
+                 !(dispatch && list.queue() == queue_type::compute && f.async_compute)) ||
                 !args || !has(args->usage, buffer_usage::storage) || args->memory != memory_class::gpu_only ||
                 !valid_indexed_draw_range(*args, job.draws) || !job.groups_x || !job.groups_y || !job.groups_z)
                 return false;
@@ -50,7 +51,8 @@ namespace conduit {
             if (job.mode != gpu_draw_mode::compact_count || !f.draw_indirect_count || !f.multi_draw_indirect ||
                 job.count_buffer == job.draws.args || job.count_offset % 4 ||
                 job.draws.count > dev.caps().limits.max_indirect_draw_count ||
-                (dev.get_api() == api::webgpu && indexed_draw_stride(job.draws.stride) != sizeof(draw_indexed_indirect_command)))
+                (dev.get_api() == api::webgpu &&
+                 indexed_draw_stride(job.draws.stride) != sizeof(draw_indexed_indirect_command)))
                 return false;
             const auto* count = dev.get_desc(job.count_buffer);
             return count && count->memory == memory_class::gpu_only && has(count->usage, buffer_usage::storage) &&
@@ -91,7 +93,8 @@ namespace conduit {
 
     bool buffer_upload_batch::add(const buffer_upload& input) {
         constexpr state allowed = state::copy_src | state::copy_dst | state::vertex_buffer | state::index_buffer |
-                                  state::uniform_buffer | state::indirect_argument | state::shader_read | state::shader_write;
+                                  state::uniform_buffer | state::indirect_argument | state::shader_read |
+                                  state::shader_write;
         if (owner_ || pending_ || !input.dst || !input.src || input.dst == input.src || !input.bytes ||
             input.dst_offset % 4 || input.src_offset % 4 || input.bytes % 4 || input.after == state::undefined ||
             (static_cast<uint32_t>(input.after) & ~static_cast<uint32_t>(allowed)) ||
@@ -118,6 +121,7 @@ namespace conduit {
         before_.clear();
         after_.clear();
         order_.clear();
+        recorded_copies_ = 0;
         owner_ = nullptr;
         dedicated_ = false;
         completion_ = {};
@@ -141,13 +145,25 @@ namespace conduit {
         if (!std::is_sorted(order_.begin(), order_.end(), less))
             std::sort(order_.begin(), order_.end(), less);
         const buffer_upload* previous = nullptr;
+        const buffer_desc* dst = nullptr;
+        const buffer_desc* src = nullptr;
         for (size_t i : order_) {
             const auto& copy = copies_[i];
-            const auto* dst = dev.get_desc(copy.dst);
-            const auto* src = dev.get_desc(copy.src);
-            if (!dst || !src || dst->memory != memory_class::gpu_only || dst->cross_queue || src->memory != memory_class::upload ||
-                !has(dst->usage, buffer_usage::copy_dst) || !has(src->usage, buffer_usage::copy_src) ||
-                copy.dst_offset > dst->size || copy.bytes > dst->size - copy.dst_offset ||
+            // Sorted copies share the destination, and most upload batches
+            // also reuse one staging buffer. Validate descriptors once per
+            // handle change but still check each individual byte range.
+            if (!previous || previous->dst != copy.dst) {
+                dst = dev.get_desc(copy.dst);
+                if (!dst || dst->memory != memory_class::gpu_only || dst->cross_queue ||
+                    !has(dst->usage, buffer_usage::copy_dst))
+                    return false;
+            }
+            if (!previous || previous->src != copy.src) {
+                src = dev.get_desc(copy.src);
+                if (!src || src->memory != memory_class::upload || !has(src->usage, buffer_usage::copy_src))
+                    return false;
+            }
+            if (copy.dst_offset > dst->size || copy.bytes > dst->size - copy.dst_offset ||
                 copy.src_offset > src->size || copy.bytes > src->size - copy.src_offset)
                 return false;
             if (previous && previous->dst == copy.dst) {
@@ -163,8 +179,25 @@ namespace conduit {
         if (!list)
             return false;
         list->barrier({}, before_);
-        for (const auto& copy : copies_)
-            list->copy_buffer(copy.dst, copy.dst_offset, copy.src, copy.src_offset, copy.bytes);
+        // Validation proves that destinations do not overlap and sources are upload buffers.
+        // Merge adjacent ranges even when the caller added them out of order.
+        recorded_copies_ = 0;
+        buffer_upload run = copies_[order_.front()];
+        const auto emit = [&] {
+            list->copy_buffer(run.dst, run.dst_offset, run.src, run.src_offset, run.bytes);
+            ++recorded_copies_;
+        };
+        for (size_t k = 1; k < order_.size(); ++k) {
+            const auto& copy = copies_[order_[k]];
+            if (run.dst == copy.dst && run.src == copy.src && run.after == copy.after &&
+                run.dst_offset + run.bytes == copy.dst_offset && run.src_offset + run.bytes == copy.src_offset) {
+                run.bytes += copy.bytes;
+            } else {
+                emit();
+                run = copy;
+            }
+        }
+        emit();
         list->barrier({}, after_);
         dev.submit(queue, submit_desc{std::span<command_list* const>(&list, 1), {}, std::span(&completion, 1), false});
         owner_ = &dev;
@@ -189,37 +222,46 @@ namespace conduit {
     }
 
     bool frame_compute_chain::init(device& dev) {
-        if (owner_) return owner_ == &dev;
+        if (owner_)
+            return owner_ == &dev;
         const auto& f = dev.caps().features;
-        if (!f.async_compute || !f.compute_dispatch || !f.gpu_queue_waits) return false;
+        if (!f.async_compute || !f.compute_dispatch || !f.gpu_queue_waits)
+            return false;
         const auto graphics = dev.create_fence();
         const auto compute = dev.create_fence();
         if (!graphics || !compute) {
-            if (graphics) dev.destroy(graphics);
-            if (compute) dev.destroy(compute);
+            if (graphics)
+                dev.destroy(graphics);
+            if (compute)
+                dev.destroy(compute);
             return false;
         }
         owner_ = &dev;
-        graphics_ = graphics; compute_ = compute;
+        graphics_ = graphics;
+        compute_ = compute;
         return true;
     }
 
     void frame_compute_chain::shutdown() {
-        if (!owner_) return;
-        owner_->destroy(graphics_); owner_->destroy(compute_);
+        if (!owner_)
+            return;
+        owner_->destroy(graphics_);
+        owner_->destroy(compute_);
         owner_ = nullptr;
-        graphics_ = {}; compute_ = {};
+        graphics_ = {};
+        compute_ = {};
         graphics_value_ = compute_value_ = 0;
         pending_ = released_ = false;
     }
 
     bool frame_compute_chain::ready() const {
-        return owner_ && !pending_ && !released_ && graphics_value_ &&
-            graphics_value_ != UINT64_MAX && compute_value_ != UINT64_MAX;
+        return owner_ && !pending_ && !released_ && graphics_value_ && graphics_value_ != UINT64_MAX &&
+               compute_value_ != UINT64_MAX;
     }
 
     bool frame_compute_chain::submit_compute(command_list& list) {
-        if (!ready() || list.queue() != queue_type::compute) return false;
+        if (!ready() || list.queue() != queue_type::compute)
+            return false;
         const fence_op wait{graphics_, graphics_value_};
         const fence_op signal{compute_, ++compute_value_};
         command_list* cmd = &list;
@@ -229,42 +271,54 @@ namespace conduit {
     }
 
     void frame_compute_chain::submit_graphics(device& dev, command_list& list, fence_op extra,
-                                               bool wait_for_swapchain) {
+                                              bool wait_for_swapchain) {
         command_list* cmd = &list;
         submit_graphics(dev, std::span<command_list* const>(&cmd, 1), extra, wait_for_swapchain);
     }
 
     bool frame_compute_chain::submit_independent_graphics(device& dev, std::span<command_list* const> lists,
-                                                           fence_op extra, bool wait_for_swapchain) {
+                                                          fence_op extra, bool wait_for_swapchain) {
         if (owner_ != &dev || !pending_ || lists.empty() ||
-            std::ranges::any_of(lists, [](auto* cmd) { return !cmd || cmd->queue() != queue_type::graphics; })) return false;
-        const auto waits = extra.fence && extra.value ? std::span<const fence_op>(&extra, 1) : std::span<const fence_op>{};
+            std::ranges::any_of(lists, [](auto* cmd) { return !cmd || cmd->queue() != queue_type::graphics; }))
+            return false;
+        const auto waits =
+            extra.fence && extra.value ? std::span<const fence_op>(&extra, 1) : std::span<const fence_op>{};
         dev.submit(queue_type::graphics, {lists, waits, {}, wait_for_swapchain});
         return true;
     }
 
-    bool frame_compute_chain::submit_graphics_release(device& dev, std::span<command_list* const> lists,
-                                                       fence_op extra, bool wait_for_swapchain) {
+    bool frame_compute_chain::submit_graphics_release(device& dev, std::span<command_list* const> lists, fence_op extra,
+                                                      bool wait_for_swapchain) {
         if (owner_ != &dev || released_ || graphics_value_ == UINT64_MAX || lists.empty() ||
-            std::ranges::any_of(lists, [](auto* cmd) { return !cmd || cmd->queue() != queue_type::graphics; })) return false;
+            std::ranges::any_of(lists, [](auto* cmd) { return !cmd || cmd->queue() != queue_type::graphics; }))
+            return false;
         submit_graphics(dev, lists, extra, wait_for_swapchain);
         released_ = true;
         return true;
     }
 
     void frame_compute_chain::submit_graphics(device& dev, std::span<command_list* const> lists, fence_op extra,
-                                               bool wait_for_swapchain) {
-        if (lists.empty() || std::ranges::any_of(lists, [](auto* cmd) { return !cmd || cmd->queue() != queue_type::graphics; })) return;
+                                              bool wait_for_swapchain) {
+        if (lists.empty() ||
+            std::ranges::any_of(lists, [](auto* cmd) { return !cmd || cmd->queue() != queue_type::graphics; }))
+            return;
         std::array<fence_op, 2> waits{};
         size_t count = 0;
-        if (extra.fence && extra.value) waits[count++] = extra;
+        if (extra.fence && extra.value)
+            waits[count++] = extra;
         const bool own = owner_ == &dev;
-        if (own && pending_) waits[count++] = {compute_, compute_value_};
+        if (own && pending_)
+            waits[count++] = {compute_, compute_value_};
         fence_op signal{};
-        if (own && !released_ && graphics_value_ != UINT64_MAX) signal = {graphics_, ++graphics_value_};
-        dev.submit(queue_type::graphics, {lists, {waits.data(), count},
-            signal.fence ? std::span<const fence_op>(&signal, 1) : std::span<const fence_op>{}, wait_for_swapchain});
-        if (own) pending_ = released_ = false;
+        if (own && !released_ && graphics_value_ != UINT64_MAX)
+            signal = {graphics_, ++graphics_value_};
+        dev.submit(queue_type::graphics,
+                   {lists,
+                    {waits.data(), count},
+                    signal.fence ? std::span<const fence_op>(&signal, 1) : std::span<const fence_op>{},
+                    wait_for_swapchain});
+        if (own)
+            pending_ = released_ = false;
     }
 
     bool can_fuse_render_passes(const rendering_desc& first, const rendering_desc& next) {
@@ -274,14 +328,15 @@ namespace conduit {
         for (uint32_t i = 0; i < first.color_count; ++i) {
             const auto& a = first.colors[i];
             const auto& b = next.colors[i];
-            if (!a.texture || a.texture != b.texture || a.mip != b.mip || a.layer != b.layer || a.resolve || b.resolve ||
-                a.store != store_op::store || b.load != load_op::load)
+            if (!a.texture || a.texture != b.texture || a.mip != b.mip || a.layer != b.layer || a.resolve ||
+                b.resolve || a.store != store_op::store || b.load != load_op::load)
                 return false;
         }
         const auto& a = first.depth;
         const auto& b = next.depth;
-        return a.texture == b.texture && (!a.texture || (a.mip == b.mip && a.layer == b.layer &&
-            a.read_only == b.read_only && a.store == store_op::store && b.load == load_op::load));
+        return a.texture == b.texture &&
+               (!a.texture || (a.mip == b.mip && a.layer == b.layer && a.read_only == b.read_only &&
+                               a.store == store_op::store && b.load == load_op::load));
     }
 
     size_t record_render_passes(command_list& list, std::span<const render_pass_job> jobs) {
@@ -328,7 +383,8 @@ namespace conduit {
 #ifndef __EMSCRIPTEN__
             if (!count) {
                 const auto host = query_system();
-                const uint32_t hw = std::max(1u, host.logical_cores ? host.logical_cores : std::thread::hardware_concurrency());
+                const uint32_t hw =
+                    std::max(1u, host.logical_cores ? host.logical_cores : std::thread::hardware_concurrency());
                 const uint32_t fast = host.performance_cores ? std::min(host.performance_cores, hw) : hw;
                 count = fast > 2 ? std::min(fast - 2, host.mobile() ? 2u : 4u) : 0;
             }
@@ -346,8 +402,12 @@ namespace conduit {
         }
         ~impl() { shutdown(); }
         void shutdown() {
-            { std::lock_guard lock(mutex); stop = true; }
-            for (size_t i = 0; i < pool.size(); ++i) wake[i].notify_one();
+            {
+                std::lock_guard lock(mutex);
+                stop = true;
+            }
+            for (size_t i = 0; i < pool.size(); ++i)
+                wake[i].notify_one();
             for (auto& thread : pool)
                 thread.join();
         }
@@ -365,7 +425,8 @@ namespace conduit {
         void run() {
             for (;;) {
                 const size_t i = next.fetch_add(1, std::memory_order_relaxed);
-                if (i >= jobs.size()) return;
+                if (i >= jobs.size())
+                    return;
                 record_one(i);
             }
         }
@@ -389,9 +450,11 @@ namespace conduit {
 
     parallel_recorder::parallel_recorder(uint32_t workers) : impl_(std::make_unique<impl>(workers)) {}
     parallel_recorder::~parallel_recorder() = default;
-    uint32_t parallel_recorder::workers() const { return static_cast<uint32_t>(impl_->pool.size()); }
+    uint32_t parallel_recorder::workers() const {
+        return static_cast<uint32_t>(impl_->pool.size());
+    }
     std::span<command_list* const> parallel_recorder::record(device& dev, queue_type queue,
-                                                            std::span<const recording_job> jobs, bool independent) {
+                                                             std::span<const recording_job> jobs, bool independent) {
         auto& p = *impl_;
         p.lists.resize(jobs.size());
         p.dev = &dev;
@@ -399,9 +462,11 @@ namespace conduit {
         p.jobs = jobs;
         const auto backend = dev.get_api();
         const bool parallel = independent && jobs.size() >= 2 && !p.pool.empty() &&
-                              (backend == api::vulkan || backend == api::d3d12 || backend == api::none || (backend == api::gles && queue == queue_type::graphics));
+                              (backend == api::vulkan || backend == api::d3d12 || backend == api::none ||
+                               (backend == api::gles && queue == queue_type::graphics));
         if (!parallel) {
-            for (size_t i = 0; i < jobs.size(); ++i) p.record_one(i);
+            for (size_t i = 0; i < jobs.size(); ++i)
+                p.record_one(i);
             return p.lists;
         }
         p.next.store(0, std::memory_order_relaxed);
@@ -409,8 +474,13 @@ namespace conduit {
             // The caller records work too. Wake at most one worker per
             // remaining job instead of making the entire pool contend for it.
             const size_t active = std::min(p.pool.size(), jobs.size() - 1);
-            { std::lock_guard lock(p.mutex); p.active = active; ++p.epoch; }
-            for (size_t i = 0; i < active; ++i) p.wake[i].notify_one();
+            {
+                std::lock_guard lock(p.mutex);
+                p.active = active;
+                ++p.epoch;
+            }
+            for (size_t i = 0; i < active; ++i)
+                p.wake[i].notify_one();
         }
         p.run();
         {
@@ -447,8 +517,9 @@ namespace conduit {
         }
         std::vector<uint8_t> cache_identity(const adapter_info& a, std::string_view key) {
             std::vector<uint8_t> out;
-            for (uint64_t v : {static_cast<uint64_t>(a.api), static_cast<uint64_t>(a.vendor_id),
-                              static_cast<uint64_t>(a.device_id), a.driver_version, static_cast<uint64_t>(a.api_version)})
+            for (uint64_t v :
+                 {static_cast<uint64_t>(a.api), static_cast<uint64_t>(a.vendor_id), static_cast<uint64_t>(a.device_id),
+                  a.driver_version, static_cast<uint64_t>(a.api_version)})
                 append_u64(out, v);
             for (std::string_view s : {std::string_view(a.name), std::string_view(a.driver_name), key}) {
                 append_u64(out, s.size());
@@ -475,7 +546,8 @@ namespace conduit {
             return {};
         const uint8_t* p = data.data() + cache_magic.size();
         const uint64_t id_size = read_u64(p), payload_size = read_u64(p + 8), checksum = read_u64(p + 16);
-        if (id_size != identity.size() || id_size > data.size() - header || payload_size != data.size() - header - id_size ||
+        if (id_size != identity.size() || id_size > data.size() - header ||
+            payload_size != data.size() - header - id_size ||
             !std::equal(identity.begin(), identity.end(), data.begin() + header))
             return {};
         const auto payload = std::span(data).subspan(header + static_cast<size_t>(id_size));
@@ -488,7 +560,8 @@ namespace conduit {
                                   std::string_view application_key, std::span<const uint8_t> data) {
         const auto identity = cache_identity(adapter, application_key);
         const size_t header_size = cache_magic.size() + 24;
-        if (data.empty() || identity.size() > max_cache - header_size || data.size() > max_cache - header_size - identity.size())
+        if (data.empty() || identity.size() > max_cache - header_size ||
+            data.size() > max_cache - header_size - identity.size())
             return false;
         std::vector<uint8_t> header(cache_magic.begin(), cache_magic.end());
         append_u64(header, identity.size());

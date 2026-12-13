@@ -9,8 +9,8 @@ namespace conduit::detail {
         return desc.samples == 1 && has(desc.usage, texture_usage::sampled) &&
                (desc.dim == texture_dim::tex2d || desc.dim == texture_dim::tex2d_array);
     }
-    inline bool default_texture_view(const texture_desc& desc, const texture_binding& binding,
-                                     texture_dim dim, const subresource_range& range) noexcept {
+    inline bool default_texture_view(const texture_desc& desc, const texture_binding& binding, texture_dim dim,
+                                     const subresource_range& range) noexcept {
         return cacheable_default_texture(desc) && dim == desc.dim && !binding.stencil &&
                binding.format == format::unknown && range.base_mip == 0 && range.base_layer == 0 &&
                range.mip_count == (std::max)(1u, desc.mips) && range.layer_count == layer_count_of(desc);

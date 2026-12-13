@@ -7,9 +7,16 @@ namespace conduit {
     // Whole-resource hazards. Ownership/layout changes count as writes. The
     // scheduler infers fence dependencies, NOT native resource barriers.
     enum class queue_access : uint8_t { read, write };
-    struct queue_resource_use { uint64_t resource = 0; queue_access access = queue_access::read; };
-    constexpr uint64_t queue_resource(buffer_handle h) { return h.value; }
-    constexpr uint64_t queue_resource(texture_handle h) { return h ? (uint64_t{1} << 32) | h.value : 0; }
+    struct queue_resource_use {
+        uint64_t resource = 0;
+        queue_access access = queue_access::read;
+    };
+    constexpr uint64_t queue_resource(buffer_handle h) {
+        return h.value;
+    }
+    constexpr uint64_t queue_resource(texture_handle h) {
+        return h ? (uint64_t{1} << 32) | h.value : 0;
+    }
     struct queue_graph_node {
         queue_type queue = queue_type::graphics;
         std::span<command_list* const> lists;
@@ -34,8 +41,8 @@ namespace conduit {
         // value. A cross-queue producer requires a fence. Each provided active
         // timeline also signals its last node, for external lifetime tracking.
         // Invalid input is rejected before the first submit.
-        bool submit(device& dev, std::span<const queue_graph_node> nodes,
-                    std::array<fence_op, queue_count>& timelines);
+        bool submit(device& dev, std::span<const queue_graph_node> nodes, std::array<fence_op, queue_count>& timelines);
+
     private:
         struct history {
             size_t writer = no_queue_node;

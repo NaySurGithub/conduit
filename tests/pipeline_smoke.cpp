@@ -67,7 +67,8 @@ int main(int argc, char** argv) {
     pipeline_layout_handle layout = dev->create_pipeline_layout(pld);
 
     int failed = 0, tested = 0;
-    if (dev->get_pipeline_status({}) != pipeline_status::invalid) ++failed;
+    if (dev->get_pipeline_status({}) != pipeline_status::invalid)
+        ++failed;
     for (const program_info& p : lib.programs()) {
         auto vs = lib.code(p, shader_stage::vertex, target);
         auto fs = lib.code(p, shader_stage::fragment, target);
@@ -106,13 +107,14 @@ int main(int argc, char** argv) {
         }
         const std::string report = dev->debug_report();
         if (!pipe || status != pipeline_status::ready || !report.empty()) {
-            std::fprintf(stderr, "FAIL %s pipeline status=%u\n%s", p.name.c_str(),
-                         static_cast<unsigned>(status), report.c_str());
+            std::fprintf(stderr, "FAIL %s pipeline status=%u\n%s", p.name.c_str(), static_cast<unsigned>(status),
+                         report.c_str());
             failed++;
         }
         if (pipe) {
             dev->destroy(pipe);
-            if (dev->get_pipeline_status(pipe) != pipeline_status::invalid) ++failed;
+            if (dev->get_pipeline_status(pipe) != pipeline_status::invalid)
+                ++failed;
         }
         dev->destroy(v);
         dev->destroy(f);

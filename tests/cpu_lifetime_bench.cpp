@@ -28,8 +28,12 @@ void* operator new(size_t bytes) {
         return value;
     throw std::bad_alloc();
 }
-void operator delete(void* value) noexcept { std::free(value); }
-void operator delete(void* value, size_t) noexcept { std::free(value); }
+void operator delete(void* value) noexcept {
+    std::free(value);
+}
+void operator delete(void* value, size_t) noexcept {
+    std::free(value);
+}
 
 namespace {
     double elapsed(clock_type::time_point start) {
@@ -71,9 +75,9 @@ namespace {
         std::printf("%s{\"scenario\":\"retirement\",\"callbacks_per_frame\":%u,"
                     "\"frames\":%llu,\"median_ns_per_frame\":%.3f,\"p95_ns_per_frame\":%.3f,"
                     "\"allocations_per_frame\":%.3f,\"released\":%llu}",
-                    comma ? ",\n" : "", callbacks, static_cast<unsigned long long>(frames),
-                    percentile(samples, 0.5), percentile(samples, 0.95),
-                    static_cast<double>(measured_allocations) / frames, static_cast<unsigned long long>(released));
+                    comma ? ",\n" : "", callbacks, static_cast<unsigned long long>(frames), percentile(samples, 0.5),
+                    percentile(samples, 0.95), static_cast<double>(measured_allocations) / frames,
+                    static_cast<unsigned long long>(released));
         return released == (warmup + frames) * callbacks && queue.pending() == 0;
     }
 

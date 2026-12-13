@@ -3,6 +3,7 @@ import pathlib
 import struct
 import tempfile
 import unittest
+import subprocess
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("packer", pathlib.Path(__file__).resolve().parents[1] / "tools/pack_shaders.py")
@@ -96,6 +97,72 @@ class Variants(unittest.TestCase):
                 native.write_text(bad)
                 with self.assertRaises(RuntimeError):
                     packer.build("mock", [], [native], ["spirv"], None, output, {}, {}, [])
+
+    def test_source_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            program, shared, nested = (root / x for x in ("program.slang", "shared.slang", "nested.slang"))
+            program.write_text('#include "shared.slang"\nvoid vsMain() {}')
+            shared.write_text('#include "nested.slang"\n')
+            nested.write_text("// common data")
+            snapshot = packer.SourceSnapshot([root])
+            expected = snapshot.fingerprint(program, "vertex|dxil")
+            self.assertEqual(snapshot.dependencies(program.resolve()), tuple(sorted((shared, nested))))
+            self.assertNotEqual(expected, snapshot.fingerprint(program, "fragment|dxil"))
+            nested.write_text("// edited data")
+            self.assertEqual(snapshot.fingerprint(program, "vertex|dxil"), expected)
+            self.assertNotEqual(packer.SourceSnapshot([root]).fingerprint(program, "vertex|dxil"), expected)
+            nested.write_text('#include "shared.slang"\n')
+            self.assertEqual(packer.SourceSnapshot([root]).dependencies(program.resolve()), tuple(sorted((shared, nested))))
+
+    def test_atomic_and_unchanged_pack(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(packer, "Packer", Compiler):
+            root = pathlib.Path(folder)
+            source, output = root / "shader.slang", root / "shader.pack"
+            source.write_text("void vsMain() {} void fsMain() {}")
+            packer.build("mock", [], [source], ["spirv", "dxil"], None, output, {}, {}, workers=1)
+            first = output.read_bytes()
+            original_mtime = output.stat().st_mtime_ns
+            packer.build("mock", [], [source], ["spirv", "dxil"], None, output, {}, {}, workers=4)
+            self.assertEqual(first, output.read_bytes())
+            self.assertEqual(original_mtime, output.stat().st_mtime_ns)
+            self.assertEqual(set(root.iterdir()), {source, output})
+            with self.assertRaises(ValueError):
+                packer.build("mock", [], [source], ["spirv"], None, output, {}, {}, workers=0)
+
+    def test_real_packer_cache(self):
+        calls = []
+        def fake_slang(command, **kwargs):
+            if command[-1] == '-v':
+                return subprocess.CompletedProcess(command, 0, 'test compiler', '')
+            calls.append(tuple(command))
+            output = pathlib.Path(command[command.index('-o') + 1])
+            source = pathlib.Path(command[1])
+            data = source.read_bytes() + (source.parent / 'shared.slang').read_bytes()
+            output.write_bytes(data + command[command.index('-entry') + 1].encode())
+            if '-reflection-json' in command:
+                pathlib.Path(command[command.index('-reflection-json') + 1]).write_text('{}')
+            return subprocess.CompletedProcess(command, 0, '', '')
+        with tempfile.TemporaryDirectory() as folder, patch.object(packer.subprocess, 'run', fake_slang):
+            root = pathlib.Path(folder)
+            source, shared = root / 'shader.slang', root / 'shared.slang'
+            source.write_text('#include "shared.slang"\nvoid vsMain() {} void fsMain() {}')
+            shared.write_text('// common')
+            cache, output = root / 'cache', root / 'shader.pack'
+            def build():
+                packer.build('mock', [root], [source], ['spirv', 'dxil'], cache, output, {}, {}, workers=4)
+            build()
+            self.assertEqual(len(calls), 5)  # four code targets and one reflection
+            self.assertEqual(len(list(cache.iterdir())), 5)
+            before = output.read_bytes()
+            build()
+            self.assertEqual(len(calls), 5)
+            self.assertEqual(before, output.read_bytes())
+            shared.write_text('// changed')
+            build()
+            self.assertEqual(len(calls), 10)
+            self.assertNotEqual(before, output.read_bytes())
+            self.assertEqual(len(list(cache.iterdir())), 10)
 
     def test_invalid_cli(self):
         for value in ("a:b:c", "a:b:c:bogus", "a:b:BAD-D:spirv"):

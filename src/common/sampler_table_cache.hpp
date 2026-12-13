@@ -20,10 +20,9 @@ namespace conduit::detail {
     // Ordered sampler handles identify a descriptor table. The caller owns
     // synchronization and the descriptor heap; indices stay live until the
     // final (possibly deferred) reference is released.
-    template<class Hash = sampler_key_hash> class sampler_table_cache {
+    template <class Hash = sampler_key_hash> class sampler_table_cache {
     public:
-        template<class Allocate>
-        int acquire(std::span<const uint32_t> key, uint32_t& offset, Allocate&& allocate) {
+        template <class Allocate> int acquire(std::span<const uint32_t> key, uint32_t& offset, Allocate&& allocate) {
             if (last_ >= 0) {
                 auto& table = tables_[last_];
                 if (std::ranges::equal(table.key, key)) {
@@ -36,13 +35,15 @@ namespace conduit::detail {
             const auto [first, end] = active_.equal_range(hash);
             for (auto it = first; it != end; ++it) {
                 auto& table = tables_[it->second];
-                if (!std::ranges::equal(table.key, key)) continue;
+                if (!std::ranges::equal(table.key, key))
+                    continue;
                 ++table.refs;
                 offset = table.offset;
                 last_ = it->second;
                 return last_;
             }
-            if (!allocate(offset)) return -1;
+            if (!allocate(offset))
+                return -1;
             int index;
             if (free_.empty()) {
                 index = static_cast<int>(tables_.size());
@@ -61,17 +62,20 @@ namespace conduit::detail {
             return index;
         }
 
-        template<class Release>
-        void release(int index, Release&& release) {
-            if (index < 0) return;
+        template <class Release> void release(int index, Release&& release) {
+            if (index < 0)
+                return;
             assert(static_cast<size_t>(index) < tables_.size() && tables_[index].refs > 0);
             auto& table = tables_[index];
-            if (--table.refs) return;
-            if (last_ == index) last_ = -1;
+            if (--table.refs)
+                return;
+            if (last_ == index)
+                last_ = -1;
             release(table.offset, static_cast<uint32_t>(table.key.size()));
             const auto [first, end] = active_.equal_range(table.hash);
             for (auto it = first; it != end; ++it) {
-                if (it->second != index) continue;
+                if (it->second != index)
+                    continue;
                 active_.erase(it);
                 break;
             }

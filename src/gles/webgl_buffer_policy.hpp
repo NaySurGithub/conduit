@@ -6,7 +6,7 @@ namespace conduit::gles {
     }
     constexpr bool valid_webgl_buffer_usage(buffer_usage usage) {
         return !element_array(usage) || !has(usage, buffer_usage::vertex | buffer_usage::uniform |
-                                                buffer_usage::storage | buffer_usage::indirect);
+                                                        buffer_usage::storage | buffer_usage::indirect);
     }
     constexpr bool same_webgl_buffer_type(buffer_usage a, buffer_usage b) {
         return element_array(a) == element_array(b);

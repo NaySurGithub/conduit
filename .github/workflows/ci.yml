@@ -52,7 +52,7 @@ jobs:
           curl -fsSL -o "deps/$archive" "https://github.com/shader-slang/slang/releases/download/v$SLANG_VERSION/$archive"
           case "$archive" in
             *.tar.gz) tar -xzf "deps/$archive" -C deps/slang ;;
-            *) unzip -q "deps/$archive" -d deps/slang ;;
+            *) (cd deps/slang && cmake -E tar xf "../$archive") ;;
           esac
       - name: Fetch DXC for native DX12 regression shaders
         if: runner.os == 'Windows'
@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p deps/dxc
           curl -fsSL -o deps/dxc.zip https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2502/dxc_2025_02_20.zip
-          unzip -q deps/dxc.zip -d deps/dxc
+          (cd deps/dxc && cmake -E tar xf ../dxc.zip)
           test -f deps/dxc/bin/x64/dxcompiler.dll
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} -DCONDUIT_DEPS_DIR=${{ github.workspace }}/deps -DCONDUIT_WARNINGS_AS_ERRORS=ON

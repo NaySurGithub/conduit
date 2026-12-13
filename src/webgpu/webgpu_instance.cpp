@@ -6,22 +6,23 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
-EM_JS(int, conduit_webgpu_available, (), {
-    return Module['preinitializedWebGPUDevice'] && !Module['perlinWebGpuLost'] ? 1 : 0;
-});
-EM_JS(int, conduit_webgpu_canvas_format, (), {
-    return navigator.gpu.getPreferredCanvasFormat() === 'bgra8unorm' ? 1 : 0;
-});
+EM_JS(int, conduit_webgpu_available, (),
+      { return Module['preinitializedWebGPUDevice'] && !Module['perlinWebGpuLost'] ? 1 : 0; });
+EM_JS(int, conduit_webgpu_canvas_format, (),
+      { return navigator.gpu.getPreferredCanvasFormat() == = 'bgra8unorm' ? 1 : 0; });
 EM_JS(void, conduit_webgpu_mark_used, (), { Module['perlinWebGpuUsed'] = true; });
-EM_JS(void, conduit_webgpu_adapter_name, (char* dest, int capacity), {
-    stringToUTF8((Module['perlinWebGpuInfo'] || {}).name || 'Browser WebGPU', dest, capacity);
-});
+EM_JS(void, conduit_webgpu_adapter_name, (char* dest, int capacity),
+      { stringToUTF8((Module['perlinWebGpuInfo'] || {}).name || 'Browser WebGPU', dest, capacity); });
 EM_JS(int, conduit_webgpu_vendor, (), {
     var vendor = ((Module['perlinWebGpuInfo'] || {}).vendor || '').toLowerCase();
-    if (vendor.includes('intel')) return 0x8086;
-    if (vendor.includes('nvidia')) return 0x10de;
-    if (vendor.includes('amd')) return 0x1002;
-    if (vendor.includes('apple')) return 0x106b;
+    if (vendor.includes('intel'))
+        return 0x8086;
+    if (vendor.includes('nvidia'))
+        return 0x10de;
+    if (vendor.includes('amd'))
+        return 0x1002;
+    if (vendor.includes('apple'))
+        return 0x106b;
     return 0;
 });
 extern "C" {
@@ -125,10 +126,12 @@ namespace conduit::webgpu {
 #if defined(__EMSCRIPTEN__)
                 // Emdawn imports the JS device but does not provide a native
                 // adapter handle. The canvas format is selected by the browser.
-                WGPUTextureFormat chosen = conduit_webgpu_canvas_format() ? WGPUTextureFormat_BGRA8Unorm : WGPUTextureFormat_RGBA8Unorm;
+                WGPUTextureFormat chosen =
+                    conduit_webgpu_canvas_format() ? WGPUTextureFormat_BGRA8Unorm : WGPUTextureFormat_RGBA8Unorm;
                 usage_ = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
                 sampled_ = allow_sampling_;
-                if (sampled_) usage_ |= WGPUTextureUsage_TextureBinding;
+                if (sampled_)
+                    usage_ |= WGPUTextureUsage_TextureBinding;
                 present_modes_ = {WGPUPresentMode_Fifo};
 #else
                 WGPUSurfaceCapabilities caps{};
@@ -193,17 +196,20 @@ namespace conduit::webgpu {
                     return false;
                 }
 #if defined(__EMSCRIPTEN__)
-                if (!st.texture || wgpuTextureGetWidth(st.texture) != width_ || wgpuTextureGetHeight(st.texture) != height_) {
+                if (!st.texture || wgpuTextureGetWidth(st.texture) != width_ ||
+                    wgpuTextureGetHeight(st.texture) != height_) {
                     if (st.texture) {
                         std::fprintf(stderr, "[webgpu] acquired canvas extent %ux%u, expected %ux%u; reconfiguring\n",
-                                     wgpuTextureGetWidth(st.texture), wgpuTextureGetHeight(st.texture), width_, height_);
+                                     wgpuTextureGetWidth(st.texture), wgpuTextureGetHeight(st.texture), width_,
+                                     height_);
                         wgpuTextureRelease(st.texture);
                     }
                     needs_configure_ = true;
                     return false;
                 }
 #else
-                if (!st.texture) return false;
+                if (!st.texture)
+                    return false;
 #endif
                 device_.set_surface_texture(handle_, st.texture);
                 out.texture = handle_;
@@ -345,7 +351,8 @@ namespace conduit::webgpu {
 
             bool init() {
 #if defined(__EMSCRIPTEN__)
-                if (!conduit_webgpu_available()) return false;
+                if (!conduit_webgpu_available())
+                    return false;
                 instance_ = owned<WGPUInstance>(wgpuCreateInstance(nullptr));
                 if (!instance_)
                     return false;
@@ -406,7 +413,8 @@ namespace conduit::webgpu {
                 if (opts.adapter_index >= infos_.size())
                     return nullptr;
 #if defined(__EMSCRIPTEN__)
-                if (!conduit_webgpu_available()) return nullptr;
+                if (!conduit_webgpu_available())
+                    return nullptr;
                 WGPUDevice raw = emscripten_webgpu_get_device();
                 if (!raw)
                     return nullptr;

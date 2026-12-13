@@ -77,6 +77,7 @@ namespace conduit::detail {
             std::memcpy(tail, &value, sizeof(Payload));
             return true;
         }
+
     private:
         void grow(size_t required) {
             constexpr size_t max = (std::numeric_limits<size_t>::max)();

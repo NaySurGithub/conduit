@@ -423,7 +423,8 @@ static void test_fused_pixels(device& dev) {
             j.fuse_with_previous = mode != 0;
         }
         auto* list = dev.acquire_command_list(queue_type::graphics);
-        list->barrier(texture_barrier{s.target, mode == 0 ? state::undefined : state::color_target, state::color_target});
+        list->barrier(
+            texture_barrier{s.target, mode == 0 ? state::undefined : state::color_target, state::color_target});
         CHECK(record_render_passes(*list, jobs) == (mode == 0 ? 2u : 1u));
         dev.submit(queue_type::graphics, list);
         read_target(dev, s, mode == 0 ? reference : fused);
@@ -436,19 +437,26 @@ static void test_fused_pixels(device& dev) {
         }
     }
     expect_no_errors(dev, "fused/unfused pixel equivalence");
-    for (auto h : {s.vertices, s.instances, s.indices, s.ubo}) dev.destroy(h);
+    for (auto h : {s.vertices, s.instances, s.indices, s.ubo})
+        dev.destroy(h);
     dev.destroy(s.group);
-    dev.destroy(s.tex); dev.destroy(s.target);
+    dev.destroy(s.tex);
+    dev.destroy(s.target);
     dev.destroy(s.sampler);
-    dev.destroy(s.pipe_front); dev.destroy(s.pipe_back);
-    dev.destroy(s.pipe_layout); dev.destroy(s.layout); dev.destroy(s.vs); dev.destroy(s.fs);
+    dev.destroy(s.pipe_front);
+    dev.destroy(s.pipe_back);
+    dev.destroy(s.pipe_layout);
+    dev.destroy(s.layout);
+    dev.destroy(s.vs);
+    dev.destroy(s.fs);
     dev.wait_idle();
 }
 
 static void test_descriptor_table(device& dev, bool async) {
     if (!sampled_texture_table::supported(dev.caps(), 4) || !dev.caps().features.compute_dispatch ||
         (async && (!dev.caps().features.async_compute || !dev.caps().features.gpu_queue_waits))) {
-        const bool required = std::getenv(async ? "CONDUIT_REQUIRE_ASYNC_TESTS" : "CONDUIT_REQUIRE_BINDLESS_TESTS") != nullptr;
+        const bool required =
+            std::getenv(async ? "CONDUIT_REQUIRE_ASYNC_TESTS" : "CONDUIT_REQUIRE_BINDLESS_TESTS") != nullptr;
         std::printf("  shader-indexed descriptor table (%s) unavailable: %s\n", async ? "async" : "graphics",
                     required ? "required feature missing" : "skipped");
         CHECK(!required);
@@ -460,15 +468,18 @@ static void test_descriptor_table(device& dev, bool async) {
     td.usage = texture_usage::sampled | texture_usage::copy_dst;
     td.cross_queue = async;
     std::array<texture_handle, 4> textures{};
-    for (auto& h : textures) h = dev.create_texture(td);
+    for (auto& h : textures)
+        h = dev.create_texture(td);
     const uint64_t pitch = (std::max)(uint64_t{4}, uint64_t{dev.caps().limits.copy_row_pitch_alignment});
     const uint64_t stride = (std::max)(pitch, uint64_t{dev.caps().limits.copy_offset_alignment});
     const auto up = make_buffer(dev, stride * 4, buffer_usage::copy_src, memory_class::upload, "material upload");
     auto* data = dev.map(up);
     CHECK(data != nullptr);
-    if (!data) return;
+    if (!data)
+        return;
     std::memset(data, 0, stride * 4);
-    for (uint32_t i = 0; i < textures.size(); ++i) data[i * stride] = uint8_t(20 + i * 50);
+    for (uint32_t i = 0; i < textures.size(); ++i)
+        data[i * stride] = uint8_t(20 + i * 50);
     dev.flush(up, 0, stride * 4);
     sampled_texture_table table;
     CHECK(table.init(4, textures[0]));
@@ -478,7 +489,8 @@ static void test_descriptor_table(device& dev, bool async) {
     const bind_layout_entry entries[] = {table.layout_entry(0, shader_stage::compute),
                                          {8, binding_type::storage_buffer_rw, shader_stage::compute}};
     const auto layout = dev.create_bind_layout({entries});
-    pipeline_layout_desc pd{}; pd.sets[0] = layout;
+    pipeline_layout_desc pd{};
+    pd.sets[0] = layout;
     const auto pipe_layout = dev.create_pipeline_layout(pd);
     const auto pipeline = dev.create_compute_pipeline({shader, pipe_layout});
     CHECK(bool(pipeline));
@@ -525,9 +537,11 @@ static void test_descriptor_table(device& dev, bool async) {
         compute->barrier(buffer_barrier{output[i], state::shader_write, state::copy_src});
     }
     auto* download = dev.acquire_command_list(queue_type::graphics);
-    for (unsigned i = 0; i < 2; ++i) download->copy_buffer(readback, i * 256, output[i], 0, 256);
+    for (unsigned i = 0; i < 2; ++i)
+        download->copy_buffer(readback, i * 256, output[i], 0, 256);
     std::array<fence_op, queue_count> timelines{};
-    for (auto& t : timelines) t.fence = dev.create_fence();
+    for (auto& t : timelines)
+        t.fence = dev.create_fence();
     std::array<queue_resource_use, 4> writes{};
     std::array<queue_resource_use, 6> uses{};
     for (unsigned i = 0; i < textures.size(); ++i) {
@@ -537,7 +551,7 @@ static void test_descriptor_table(device& dev, bool async) {
     uses[4] = {queue_resource(output[0]), queue_access::write};
     uses[5] = {queue_resource(output[1]), queue_access::write};
     const queue_resource_use reads[] = {{queue_resource(output[0]), queue_access::read},
-                                       {queue_resource(output[1]), queue_access::read}};
+                                        {queue_resource(output[1]), queue_access::read}};
     const queue_graph_node graph_nodes[] = {{queue_type::graphics, {&upload, 1}, writes, {}, false},
                                             {lane, {&compute, 1}, uses, {}, false},
                                             {queue_type::graphics, {&download, 1}, reads, {}, false}};
@@ -548,25 +562,35 @@ static void test_descriptor_table(device& dev, bool async) {
     const auto* result = dev.map(readback);
     CHECK(result != nullptr);
     const uint32_t expected[2][4] = {{20, 70, 120, 20}, {20, 170, 70, 20}};
-    if (result) for (unsigned i = 0; i < 128; ++i) {
-        uint32_t value = 0;
-        std::memcpy(&value, result + i * 4, 4);
-        CHECK(value == expected[i / 64][i % 4]);
-    }
+    if (result)
+        for (unsigned i = 0; i < 128; ++i) {
+            uint32_t value = 0;
+            std::memcpy(&value, result + i * 4, 4);
+            CHECK(value == expected[i / 64][i % 4]);
+        }
     expect_no_errors(dev, "shader-indexed descriptor snapshots and queue graph");
-    for (auto t : timelines) dev.destroy(t.fence);
-    for (auto h : groups) dev.destroy(h);
-    for (auto h : output) dev.destroy(h);
-    for (auto h : textures) dev.destroy(h);
-    dev.destroy(up); dev.destroy(readback); dev.destroy(pipeline); dev.destroy(pipe_layout);
-    dev.destroy(layout); dev.destroy(shader); dev.wait_idle();
+    for (auto t : timelines)
+        dev.destroy(t.fence);
+    for (auto h : groups)
+        dev.destroy(h);
+    for (auto h : output)
+        dev.destroy(h);
+    for (auto h : textures)
+        dev.destroy(h);
+    dev.destroy(up);
+    dev.destroy(readback);
+    dev.destroy(pipeline);
+    dev.destroy(pipe_layout);
+    dev.destroy(layout);
+    dev.destroy(shader);
+    dev.wait_idle();
     std::printf("  descriptor table (%s): 128 readback values checked\n", async ? "async" : "graphics");
 }
 
 static void test_compute_indirect(device& dev, bool async = false) {
     frame_compute_chain chain;
     if (async && (!dev.caps().features.draw_indirect_count || !dev.caps().features.multi_draw_indirect ||
-        dev.caps().limits.max_indirect_draw_count < 8 || !chain.init(dev))) {
+                  dev.caps().limits.max_indirect_draw_count < 8 || !chain.init(dev))) {
         std::printf("  async compact cull unavailable: skipped\n");
         return;
     }
@@ -621,13 +645,15 @@ static void test_compute_indirect(device& dev, bool async = false) {
         culling.draws = {args, 0, 8, sizeof(draw_indexed_indirect_command)};
         culling.count_buffer = counter;
         culling.mode = gpu_draw_mode::compact_count;
-        if (frame) culling.args_before = culling.count_before = state::indirect_argument;
+        if (frame)
+            culling.args_before = culling.count_before = state::indirect_argument;
         if (compact) {
             auto* compute = async ? dev.acquire_command_list(queue_type::compute) : cl;
             compute->set_pipeline(cpipe);
             compute->set_bind_group(0, cg, {});
             CHECK(record_gpu_cull(dev, *compute, culling));
-            if (async) CHECK(chain.submit_compute(*compute));
+            if (async)
+                CHECK(chain.submit_compute(*compute));
         } else {
             // This test shader compacts draws, so zero the unused slots for the legacy fixed-count fallback.
             cl->barrier({}, zero);
@@ -655,8 +681,10 @@ static void test_compute_indirect(device& dev, bool async = false) {
         else
             cl->draw_indexed_indirect(args, 0, 8, sizeof(draw_indexed_indirect_command));
         cl->end_rendering();
-        if (async) chain.submit_graphics(dev, *cl, {}, false);
-        else dev.submit(queue_type::graphics, cl);
+        if (async)
+            chain.submit_graphics(dev, *cl, {}, false);
+        else
+            dev.submit(queue_type::graphics, cl);
     }
 
     std::vector<uint8_t> img;
@@ -668,8 +696,13 @@ static void test_compute_indirect(device& dev, bool async = false) {
     expect_no_errors(dev, async ? "async compute indirect" : "compute indirect");
     std::printf("  indirect path: %s%s\n", async ? "async " : "",
                 dev.caps().features.multi_draw_indirect && dev.caps().features.draw_indirect_count &&
-                dev.caps().limits.max_indirect_draw_count >= 8 ? "draw-indirect-count" : "multi-draw-indirect");
-    if (async) { dev.wait_idle(); chain.shutdown(); }
+                        dev.caps().limits.max_indirect_draw_count >= 8
+                    ? "draw-indirect-count"
+                    : "multi-draw-indirect");
+    if (async) {
+        dev.wait_idle();
+        chain.shutdown();
+    }
 
     dev.destroy(cg);
     dev.destroy(args);
@@ -739,16 +772,19 @@ static void test_threaded_recording(device& dev) {
     buffer_handle dst[thread_count];
     for (auto& i : dst)
         i = make_buffer(dev, 256, buffer_usage::copy_dst, memory_class::readback, "t-dst");
-    struct copy_context { buffer_handle dst, src; };
+    struct copy_context {
+        buffer_handle dst, src;
+    };
     std::array<copy_context, thread_count> contexts;
     std::array<recording_job, thread_count> jobs;
     for (int i = 0; i < thread_count; ++i) {
         contexts[i] = {dst[i], src};
         jobs[i] = {[](command_list& list, void* data) noexcept {
-            const auto& c = *static_cast<copy_context*>(data);
-            list.barrier(buffer_barrier{c.dst, state::undefined, state::copy_dst});
-            list.copy_buffer(c.dst, 0, c.src, 0, 256);
-        }, &contexts[i]};
+                       const auto& c = *static_cast<copy_context*>(data);
+                       list.barrier(buffer_barrier{c.dst, state::undefined, state::copy_dst});
+                       list.copy_buffer(c.dst, 0, c.src, 0, 256);
+                   },
+                   &contexts[i]};
     }
     parallel_recorder recorder(3);
     dev.begin_frame();

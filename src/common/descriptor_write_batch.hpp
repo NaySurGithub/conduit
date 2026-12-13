@@ -6,8 +6,7 @@ namespace conduit::detail {
     // The info arrays are contiguous, and writes remain in caller order.
     // Merge only within one binding and only when both backing infos are
     // adjacent. Duplicate/overlapping writes must remain distinct.
-    template<class Write>
-    void append_descriptor_write(Write* writes, uint32_t& count, const Write& next) {
+    template <class Write> void append_descriptor_write(Write* writes, uint32_t& count, const Write& next) {
         if (count) {
             auto& prev = writes[count - 1];
             if (prev.dstSet == next.dstSet && prev.dstBinding == next.dstBinding &&

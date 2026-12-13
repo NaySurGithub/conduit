@@ -19,6 +19,7 @@ namespace conduit::detail {
             const uint8_t* data() const { return bytes.get(); }
             size_t size() const { return length; }
         };
+
     private:
         struct state {
             std::mutex mutex;
@@ -28,6 +29,7 @@ namespace conduit::detail {
             state(size_t budget, size_t slots) : budget(budget), slots(slots) { idle.reserve(slots); }
         };
         std::shared_ptr<state> state_;
+
     public:
         struct recycler {
             std::weak_ptr<state> weak;
@@ -40,10 +42,11 @@ namespace conduit::detail {
                     // A pool full of small buffers should not permanently miss on larger uploads.
                     // Prefer retaining a larger reusable allocation; drop smaller idle ones only
                     // when necessary, never an upload still in use.
-                    while (!s->idle.empty() && (s->idle.size() >= s->slots ||
-                           owned->capacity > s->budget - s->retained)) {
-                        auto smallest = std::min_element(s->idle.begin(), s->idle.end(),
-                            [](const auto& a, const auto& b) { return a->capacity < b->capacity; });
+                    while (!s->idle.empty() &&
+                           (s->idle.size() >= s->slots || owned->capacity > s->budget - s->retained)) {
+                        auto smallest =
+                            std::min_element(s->idle.begin(), s->idle.end(),
+                                             [](const auto& a, const auto& b) { return a->capacity < b->capacity; });
                         if ((*smallest)->capacity >= owned->capacity)
                             return;
                         s->retained -= (*smallest)->capacity;
@@ -66,12 +69,14 @@ namespace conduit::detail {
                 size_t best = state_->idle.size();
                 for (size_t i = 0; i < state_->idle.size(); ++i) {
                     const size_t cap = state_->idle[i]->capacity;
-                    if (cap >= length && (best == state_->idle.size() || cap < state_->idle[best]->capacity)) best = i;
+                    if (cap >= length && (best == state_->idle.size() || cap < state_->idle[best]->capacity))
+                        best = i;
                 }
                 if (best != state_->idle.size()) {
                     out = std::move(state_->idle[best]);
                     state_->retained -= out->capacity;
-                    if (best + 1 != state_->idle.size()) state_->idle[best] = std::move(state_->idle.back());
+                    if (best + 1 != state_->idle.size())
+                        state_->idle[best] = std::move(state_->idle.back());
                     state_->idle.pop_back();
                 }
             }
@@ -80,12 +85,14 @@ namespace conduit::detail {
                 // Size classes avoid a reallocation for small changes in upload size.
                 // Large one-off requests are exact-sized and never inflate a small pool.
                 const size_t capacity = length <= (1u << 20) && length <= state_->budget
-                    ? std::min(state_->budget, std::bit_ceil(std::max(size_t{256}, length))) : length;
+                                            ? std::min(state_->budget, std::bit_ceil(std::max(size_t{256}, length)))
+                                            : length;
                 out->bytes.reset(new uint8_t[capacity]);
                 out->capacity = capacity;
             }
             out->length = length;
-            if (length) std::memcpy(out->bytes.get(), source, length);
+            if (length)
+                std::memcpy(out->bytes.get(), source, length);
             return lease(out.release(), recycler{state_});
         }
         // Compatibility for callers that really need shared ownership. The GLES

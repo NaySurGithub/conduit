@@ -20,10 +20,10 @@ namespace conduit::d3d12::uwp_presentation {
     constexpr candidate_list candidates(bool external_pacing, bool supports_tearing) {
         candidate_list result;
         const bool wait = !external_pacing;
-        const std::array<chain_options, 4> flags{{
-            {wait, supports_tearing, false}, {false, supports_tearing, false},
-            {wait, false, false}, {false, false, false}
-        }};
+        const std::array<chain_options, 4> flags{{{wait, supports_tearing, false},
+                                                  {false, supports_tearing, false},
+                                                  {wait, false, false},
+                                                  {false, false, false}}};
         for (const auto& pair : flags) {
             for (bool discard : {true, false}) {
                 const chain_options option{pair.waitable, pair.tearing, discard};

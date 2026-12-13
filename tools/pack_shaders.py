@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 MAGIC = 0x48534443
@@ -32,25 +33,63 @@ TARGETS = {
 }
 
 
-def includes_of(path, dirs, seen):
-    text = path.read_text(encoding='utf-8')
-    for name in re.findall(r'^\s*#include\s+"([^"]+)"', text, re.M):
-        for directory in [path.parent] + dirs:
-            candidate = Path(directory) / name
-            if candidate.exists():
-                if candidate not in seen:
-                    seen.add(candidate)
-                    includes_of(candidate, dirs, seen)
-                break
-    return seen
+class SourceSnapshot:
+    """Immutable source dependency bytes for one pack invocation."""
+    def __init__(self, dirs):
+        self.dirs = tuple(Path(d).resolve() for d in dirs)
+        # Scope caches to the pack invocation rather than retaining old source trees.
+        self.source = lru_cache(maxsize=None)(self._source)
+        self.direct_includes = lru_cache(maxsize=None)(self._direct_includes)
+        self.dependencies = lru_cache(maxsize=None)(self._dependencies)
+
+    def _source(self, path):
+        return path.read_bytes()
+
+    def _direct_includes(self, path):
+        result = []
+        text = self.source(path).decode('utf-8')
+        for name in re.findall(r'^\s*#include\s+"([^"]+)"', text, re.M):
+            for directory in (path.parent,) + self.dirs:
+                candidate = directory / name
+                if candidate.is_file():
+                    result.append(candidate.resolve())
+                    break
+        return tuple(result)
+
+    def _dependencies(self, path):
+        # Iterative traversal handles include cycles and shared subgraphs.
+        seen = {path}
+        pending = list(self.direct_includes(path))
+        while pending:
+            inc = pending.pop()
+            if inc in seen:
+                continue
+            seen.add(inc)
+            pending.extend(self.direct_includes(inc))
+        seen.remove(path)
+        return tuple(sorted(seen))
+
+    def fingerprint(self, path, extra):
+        path = path.resolve()
+        h = hashlib.sha256(extra.encode())
+        h.update(self.source(path))
+        for inc in self.dependencies(path):
+            h.update(self.source(inc))
+        return h.hexdigest()
 
 
-def fingerprint(path, dirs, extra):
-    h = hashlib.sha256(extra.encode())
-    h.update(path.read_bytes())
-    for inc in sorted(includes_of(path, dirs, set())):
-        h.update(inc.read_bytes())
-    return h.hexdigest()
+def atomic_write(path, data):
+    """Readers must never observe a partially written shader/cache file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            temp = Path(file.name)
+            file.write(data)
+        os.replace(temp, path)
+    finally:
+        if temp is not None and temp.exists():
+            temp.unlink()
 
 
 class Packer:
@@ -59,12 +98,14 @@ class Packer:
         self.dirs = [str(d) for d in dirs]
         self.cache = cache
         self.env = env
-        self.version = subprocess.run([slangc, '-v'], capture_output=True, text=True, env=env).stdout.strip() or 'unknown'
+        self.snapshot = SourceSnapshot(dirs)
+        version = subprocess.run([slangc, '-v'], capture_output=True, text=True, env=env)
+        self.version = version.stdout.strip() or version.stderr.strip() or 'unknown'
 
     def compile(self, program, stage, target, define=""):
         stage_id, entry = STAGES[stage]
         target_id, slang_target, extra = TARGETS[target]
-        key = fingerprint(program, [Path(d) for d in self.dirs], f'{self.version}|{stage}|{target}|{extra}' + (f'|{define}' if define else ''))
+        key = self.snapshot.fingerprint(program, f'{self.version}|{stage}|{target}|{extra}' + (f'|{define}' if define else ''))
         cached = self.cache / key if self.cache else None
         if cached and cached.exists():
             return cached.read_bytes()
@@ -86,14 +127,13 @@ class Packer:
             size = self.reflect(program, stage, define)['entryPoints'][0]['threadGroupSize']
             data = f'// conduit:threads {size[0]} {size[1]} {size[2]}\n'.encode() + data
         if cached:
-            self.cache.mkdir(parents=True, exist_ok=True)
-            cached.write_bytes(data)
+            atomic_write(cached, data)
         return data
 
     def reflect(self, program, stage, define=""):
         stage_id, entry = STAGES[stage]
         # cached like the compiled code, so repacking unchanged shaders runs slangc not at all
-        key = fingerprint(program, [Path(d) for d in self.dirs], f'{self.version}|{stage}|reflection' + (f'|{define}' if define else ''))
+        key = self.snapshot.fingerprint(program, f'{self.version}|{stage}|reflection' + (f'|{define}' if define else ''))
         cached = self.cache / key if self.cache else None
         if cached and cached.exists():
             return json.loads(cached.read_text())
@@ -112,8 +152,7 @@ class Packer:
                 raise RuntimeError(f'reflection {program.name}:\n{result.stdout}{result.stderr}')
             text = refl.read_text()
         if cached:
-            self.cache.mkdir(parents=True, exist_ok=True)
-            cached.write_text(text)
+            atomic_write(cached, text.encode("utf-8"))
         return json.loads(text)
 
 
@@ -153,9 +192,8 @@ def program_targets(program, source, targets):
     return [t for t in targets if t in allowed]
 
 
-def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=()):
+def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=(), workers=None):
     packer = Packer(slangc, dirs, cache, env)
-    jobs = []
     plan = []
     restricted = set()
     for program in programs:
@@ -185,16 +223,35 @@ def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=()):
         selected = [t for t in base_targets if t in allowed]
         if selected:
             plan.append((program, name, stages, selected, define))
-    for program, _, stages, selected, define in plan:
-        for stage in stages:
-            for target in selected:
-                jobs.append((program, stage, target, define))
-    jobs = list(dict.fromkeys(jobs))
+    # Snapshot transitive dependency bytes once before the worker pool, so
+    # simultaneous target jobs do not race to read the same include graph.
+    if hasattr(packer, 'snapshot'):
+        for program, _, _, _, _ in plan:
+            path = program.resolve()
+            packer.snapshot.source(path)
+            for inc in packer.snapshot.dependencies(path):
+                packer.snapshot.source(inc)
 
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-        compiled = dict(zip(jobs, pool.map(lambda j: packer.compile(*j), jobs)))
-        reflected = {(program, define): pool.submit(packer.reflect, program, stages[0], define)
-                     for program, _, stages, _, define in plan}
+    # Start reflection and compilation in the same pool. The former used to
+    # wait until the slowest compilation finished, leaving a second tail.
+    # Submit one reflection per distinct program/define pair.
+    cpu_count = getattr(os, 'process_cpu_count', os.cpu_count)
+    workers = workers if workers is not None else (cpu_count() or 4)
+    if workers < 1:
+        raise ValueError('shader worker count must be positive')
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        reflected = {}
+        compiled_jobs = {}
+        for program, _, stages, selected, define in plan:
+            ref = (program, define)
+            if ref not in reflected:
+                reflected[ref] = pool.submit(packer.reflect, program, stages[0], define)
+            for stage in stages:
+                for target in selected:
+                    job = (program, stage, target, define)
+                    if job not in compiled_jobs:
+                        compiled_jobs[job] = pool.submit(packer.compile, *job)
+        compiled = {job: future.result() for job, future in compiled_jobs.items()}
 
     data = bytearray()
     index = bytearray()
@@ -219,7 +276,10 @@ def build(slangc, dirs, programs, targets, cache, out, env, slots, variants=()):
                 index += struct.pack('<BII', TARGETS[target][0], len(data), len(blob))
                 data += blob
     header = struct.pack('<IIII', MAGIC, VERSION, len(index), len(plan))
-    out.write_bytes(header + bytes(index) + bytes(data))
+    packed = header + bytes(index) + bytes(data)
+    # Avoid recompiling embedding objects when a repack is byte-identical.
+    if not out.exists() or out.read_bytes() != packed:
+        atomic_write(out, packed)
 
 
 def parse_variant(value):
@@ -240,6 +300,7 @@ def main():
     parser.add_argument('--slots', type=Path, required=True, help='texture_slots.json')
     parser.add_argument('--targets', default='spirv,dxil,hlsl,msl,wgsl')
     parser.add_argument('--cache', type=Path)
+    parser.add_argument('--jobs', type=int, help='maximum simultaneous Slang subprocesses')
     parser.add_argument('--variant', action='append', default=[], type=parse_variant,
                         help='append PROGRAM:SUFFIX:DEFINE:TARGETS variant (comma-separated targets)')
     parser.add_argument('--library-path', help='directory with libdxcompiler/libdxil for dxil output')
@@ -255,7 +316,7 @@ def main():
     for item in args.programs:
         programs += sorted(item.glob('*.slang')) if item.is_dir() else [item]
     targets = args.targets.split(',')
-    build(args.slangc, args.dirs, programs, targets, args.cache, args.output, env, json.loads(args.slots.read_text()), args.variant)
+    build(args.slangc, args.dirs, programs, targets, args.cache, args.output, env, json.loads(args.slots.read_text()), args.variant, args.jobs)
     print(f'packed {len(programs)} programs x {len(targets)} targets -> {args.output} ({args.output.stat().st_size} bytes)')
 
 

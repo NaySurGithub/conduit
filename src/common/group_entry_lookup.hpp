@@ -30,6 +30,7 @@ namespace conduit::detail {
                     return &e;
             return nullptr;
         }
+
     private:
         static constexpr uint16_t missing = 0xffff;
         std::array<uint16_t, 32> index_{};

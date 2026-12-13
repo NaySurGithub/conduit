@@ -7,6 +7,12 @@ endfunction()
 conduit_test(uwp_presentation_policy_test)
 add_test(NAME uwp_presentation_policy_test COMMAND uwp_presentation_policy_test)
 
+conduit_test(fill_policy_test)
+add_test(NAME fill_policy_test COMMAND fill_policy_test)
+
+conduit_test(native_buffer_range_test)
+add_test(NAME native_buffer_range_test COMMAND native_buffer_range_test)
+
 conduit_test(null_selftest)
 add_test(NAME null_selftest COMMAND null_selftest)
 conduit_test(webgpu_rect_policy_test)

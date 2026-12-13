@@ -61,8 +61,11 @@ namespace conduit::detail {
             return {current_, 0, p.capacity, true};
         }
         size_t page_count() const noexcept { return pages_.size(); }
+
     private:
-        struct page { uint64_t capacity, epoch; };
+        struct page {
+            uint64_t capacity, epoch;
+        };
         std::vector<page> pages_;
         uint64_t minimum_, epoch_ = 1, pos_ = 0;
         size_t current_ = 0;
