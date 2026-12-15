@@ -50,7 +50,7 @@ namespace conduit {
         depth_target = 1u << 4,
         storage = 1u << 5,
         msaa = 1u << 6,
-        vertex = 1u << 7, // legal as a vertex-buffer attribute
+        vertex = 1u << 7,   // legal as a vertex-buffer attribute
         mip_blit = 1u << 8, // generate a filtered color mip chain, or nearest depth mips
     };
     constexpr format_use operator|(format_use a, format_use b) {

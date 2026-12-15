@@ -10,8 +10,7 @@ int main() {
     texture_desc d;
     d.width = d.height = 16;
     d.mips = 5;
-    d.usage = texture_usage::sampled | texture_usage::color_target | texture_usage::copy_src |
-              texture_usage::copy_dst;
+    d.usage = texture_usage::sampled | texture_usage::color_target | texture_usage::copy_src | texture_usage::copy_dst;
     if (!detail::can_generate_color_mips(d, support) || detail::can_generate_color_mips(d, color))
         return 2;
     const auto original = d;

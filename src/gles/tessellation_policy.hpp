@@ -14,9 +14,8 @@ namespace conduit::gles {
 
     constexpr std::string_view varying_link(shader_stage stage, bool output, bool tessellated) {
         if (!tessellated)
-            return (stage == shader_stage::vertex && output) || (stage == shader_stage::fragment && !output)
-                       ? "cdt_v"
-                       : "";
+            return (stage == shader_stage::vertex && output) || (stage == shader_stage::fragment && !output) ? "cdt_v"
+                                                                                                             : "";
         switch (stage) {
         case shader_stage::vertex:
             return output ? "cdt_vc" : "";

@@ -8,7 +8,8 @@
 using namespace conduit;
 
 static bool check(device& dev, format fmt, bool depth) {
-    if (!has(dev.caps().format_support(fmt), format_use::mip_blit)) return false;
+    if (!has(dev.caps().format_support(fmt), format_use::mip_blit))
+        return false;
     texture_desc td;
     td.width = td.height = 8;
     td.mips = 4;
@@ -23,10 +24,12 @@ static bool check(device& dev, format fmt, bool depth) {
     bd.memory = memory_class::readback;
     bd.usage = buffer_usage::copy_dst;
     const auto readback = dev.create_buffer(bd);
-    if (!tex || !readback) return false;
+    if (!tex || !readback)
+        return false;
     dev.begin_frame();
     auto* list = dev.acquire_command_list(queue_type::graphics);
-    if (!list) return false;
+    if (!list)
+        return false;
     list->barrier(texture_barrier{tex, state::undefined, state::copy_dst, {}});
     list->barrier(texture_barrier{tex, state::copy_dst, targetState, {0, 1, 0, 1}});
     rendering_desc rd;
@@ -78,17 +81,25 @@ int main(int argc, char** argv) {
     io.validation = true;
     const api backend = argc > 1 ? api_from_id(argv[1]) : api::d3d12;
     auto inst = create_instance(backend, io);
-    if (!inst) return strict ? 1 : 77;
+    if (!inst)
+        return strict ? 1 : 77;
     device_options opts;
     opts.validation = true;
     bool found = false;
     for (const auto& a : inst->adapters()) {
-        if (a.usable) { opts.adapter_index = a.index; found = true; break; }
+        if (a.usable) {
+            opts.adapter_index = a.index;
+            found = true;
+            break;
+        }
     }
-    if (!found) return strict ? 1 : 77;
+    if (!found)
+        return strict ? 1 : 77;
     auto dev = inst->create_device(opts);
-    if (!dev || !check(*dev, format::rgba8_unorm, false) || (backend == api::d3d12 && !check(*dev, format::d32_float, true))) {
-        std::fprintf(stderr, "Native mip generation/readback failed: %s\n", dev ? dev->debug_report().c_str() : "no device");
+    if (!dev || !check(*dev, format::rgba8_unorm, false) ||
+        (backend == api::d3d12 && !check(*dev, format::d32_float, true))) {
+        std::fprintf(stderr, "Native mip generation/readback failed: %s\n",
+                     dev ? dev->debug_report().c_str() : "no device");
         return 1;
     }
     std::puts(backend == api::d3d12 ? "Color and depth mip generation/readback passed"

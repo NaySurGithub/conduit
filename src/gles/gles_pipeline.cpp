@@ -308,7 +308,8 @@ namespace conduit::gles {
             }
             if (tessellated &&
                 (!add(graphics->tessellation_control, GL_TESS_CONTROL_SHADER, shader_stage::tessellation_control) ||
-                 !add(graphics->tessellation_evaluation, GL_TESS_EVALUATION_SHADER, shader_stage::tessellation_evaluation))) {
+                 !add(graphics->tessellation_evaluation, GL_TESS_EVALUATION_SHADER,
+                      shader_stage::tessellation_evaluation))) {
                 report_error("CreateGraphicsPipeline (" + label + "): missing or invalid tessellation shader");
                 return {};
             }
@@ -326,11 +327,11 @@ namespace conduit::gles {
         p.layout = layout_handle;
         if (graphics) {
             p.patch_control_points = graphics->patch_control_points;
-            p.topology = tessellated ? GL_PATCHES
+            p.topology = tessellated                                      ? GL_PATCHES
                          : graphics->topology == topology::triangle_strip ? GL_TRIANGLE_STRIP
-                         : graphics->topology == topology::line_list    ? GL_LINES
-                         : graphics->topology == topology::point_list   ? GL_POINTS
-                                                                        : GL_TRIANGLES;
+                         : graphics->topology == topology::line_list      ? GL_LINES
+                         : graphics->topology == topology::point_list     ? GL_POINTS
+                                                                          : GL_TRIANGLES;
             pipeline_state& st = p.state;
             const raster_state& r = graphics->raster;
             st.cull_face = r.cull == cull_mode::back ? GL_BACK : r.cull == cull_mode::front ? GL_FRONT : 0;
@@ -395,7 +396,8 @@ namespace conduit::gles {
                               graphics ? graphics->fragment : shader_handle{},
                               compute ? compute->compute : shader_handle{},
                               graphics ? graphics->tessellation_control : shader_handle{},
-                              graphics ? graphics->tessellation_evaluation : shader_handle{}, layout_handle};
+                              graphics ? graphics->tessellation_evaluation : shader_handle{},
+                              layout_handle};
         {
             std::lock_guard lock(program_mutex_);
             if (const auto found = programs_.find(key); found != programs_.end()) {
@@ -410,8 +412,8 @@ namespace conduit::gles {
         // the slow part of building a pipeline runs here, on the caller's thread
         for (stage_source& s : stages) {
             std::string error;
-            if (!translate_stage(s.source->words, s.source->stage, s.source->entry, features_.glsl_version, tessellated, *layout,
-                                 s.translated, error)) {
+            if (!translate_stage(s.source->words, s.source->stage, s.source->entry, features_.glsl_version, tessellated,
+                                 *layout, s.translated, error)) {
                 std::string message = "shader translation failed (";
                 message += label;
                 message += "): ";

@@ -283,7 +283,8 @@ namespace conduit::d3d11 {
             bind |= D3D11_BIND_UNORDERED_ACCESS;
 
         const UINT mip_flags = detail::can_generate_color_mips(t.desc, caps_.format_support(desc.format))
-                                   ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0;
+                                   ? D3D11_RESOURCE_MISC_GENERATE_MIPS
+                                   : 0;
         if (desc.dim == texture_dim::tex3d) {
             D3D11_TEXTURE3D_DESC td{};
             td.Width = desc.width;
@@ -836,8 +837,8 @@ namespace conduit::d3d11 {
         for (const edit& e : edits)
             patched.replace(e.begin, e.end - e.begin, e.text);
 
-        const char* profile = stage_index == stage_vertex ? "vs_5_0"
-                              : stage_index == stage_pixel ? "ps_5_0"
+        const char* profile = stage_index == stage_vertex     ? "vs_5_0"
+                              : stage_index == stage_pixel    ? "ps_5_0"
                               : stage_index == stage_geometry ? "gs_5_0"
                                                               : "cs_5_0";
         const std::string key = std::string(profile) + '|' + sh.entry + '|' + patched;

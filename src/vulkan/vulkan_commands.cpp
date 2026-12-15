@@ -197,8 +197,8 @@ namespace conduit::vk {
 
     void cmd_list::uav_barrier(buffer_handle) {
         VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-        const auto shaders = shader_stages(device_.caps_.features.tessellation_shaders,
-                                           device_.caps_.features.geometry_shaders);
+        const auto shaders =
+            shader_stages(device_.caps_.features.tessellation_shaders, device_.caps_.features.geometry_shaders);
         mb.srcStageMask = queue_ == queue_type::graphics ? shaders : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         mb.dstStageMask = mb.srcStageMask | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
         mb.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
@@ -216,8 +216,8 @@ namespace conduit::vk {
         if (!tex)
             return;
         VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-        const auto shaders = shader_stages(device_.caps_.features.tessellation_shaders,
-                                           device_.caps_.features.geometry_shaders);
+        const auto shaders =
+            shader_stages(device_.caps_.features.tessellation_shaders, device_.caps_.features.geometry_shaders);
         b.srcStageMask = b.dstStageMask =
             queue_ == queue_type::graphics ? shaders : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
         b.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
@@ -586,9 +586,9 @@ namespace conduit::vk {
             have_pipeline_ = false;
             pipeline_pending_ = false;
             pipeline_handle_ = {};
-            fail(!p ? "SetPipeline: unknown pipeline"
-                    : p->compute ? "compute pipeline set inside a rendering pass"
-                                 : "graphics pipeline set outside a rendering pass");
+            fail(!p           ? "SetPipeline: unknown pipeline"
+                 : p->compute ? "compute pipeline set inside a rendering pass"
+                              : "graphics pipeline set outside a rendering pass");
             return;
         }
         const VkPipeline native = device_.ready_pipeline(*p);
@@ -834,8 +834,8 @@ namespace conduit::vk {
             fail("DrawIndexed without a pipeline, index buffer or rendering pass");
             return;
         }
-        if (!detail::valid_native_indexed_range(index_bytes_, itype_ == VK_INDEX_TYPE_UINT16 ? 2u : 4u,
-                                                first_index, index_count)) {
+        if (!detail::valid_native_indexed_range(index_bytes_, itype_ == VK_INDEX_TYPE_UINT16 ? 2u : 4u, first_index,
+                                                index_count)) {
             fail("DrawIndexed: index range exceeds buffer");
             return;
         }

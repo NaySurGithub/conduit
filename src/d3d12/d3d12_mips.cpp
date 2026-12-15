@@ -1,4 +1,5 @@
 #include "d3d12/d3d12_device.hpp"
+#include "common/util.hpp"
 #include "d3d12/d3d12_convert.hpp"
 
 #include <d3dcompiler.h>
@@ -13,7 +14,7 @@ namespace conduit::d3d12 {
             return &D3DCompile;
 #else
             static HMODULE dll = LoadLibraryW(L"d3dcompiler_47.dll");
-            static const auto fn = dll ? reinterpret_cast<compile_fn>(GetProcAddress(dll, "D3DCompile")) : nullptr;
+            static const auto fn = dll ? function_cast<compile_fn>(GetProcAddress(dll, "D3DCompile")) : nullptr;
             return fn;
 #endif
         }
@@ -41,10 +42,13 @@ float depthMain(Varying v) : SV_Depth {
 )hlsl";
     }
 
-    bool mip_compiler_available() { return compiler() != nullptr; }
+    bool mip_compiler_available() {
+        return compiler() != nullptr;
+    }
 
     bool mip_format_supported(format fmt, format_use use) {
-        if (!has(use, format_use::sampled)) return false;
+        if (!has(use, format_use::sampled))
+            return false;
         if (is_depth_format(fmt))
             return !has_stencil(fmt) && has(use, format_use::depth_target);
         // The shader writes floats. Integer and compressed targets are not
@@ -65,16 +69,18 @@ float depthMain(Varying v) : SV_Depth {
     ID3D12PipelineState* device::mip_pipeline(format fmt) {
         std::lock_guard lock(mip_mutex_);
         const auto found = mip_pipelines_.find(fmt);
-        if (found != mip_pipelines_.end()) return found->second.get();
+        if (found != mip_pipelines_.end())
+            return found->second.get();
         const auto compile = compiler();
-        if (!compile) return nullptr;
+        if (!compile)
+            return nullptr;
         const bool depth = is_depth_format(fmt);
         const auto build = [&](const char* entry, const char* profile, winrt::com_ptr<ID3DBlob>& out) {
-            if (out) return true;
+            if (out)
+                return true;
             winrt::com_ptr<ID3DBlob> messages;
-            const HRESULT hr = compile(kMipSource, std::strlen(kMipSource), "conduit mip generator", nullptr,
-                                       nullptr, entry, profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, out.put(),
-                                       messages.put());
+            const HRESULT hr = compile(kMipSource, std::strlen(kMipSource), "conduit mip generator", nullptr, nullptr,
+                                       entry, profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, out.put(), messages.put());
             if (FAILED(hr)) {
                 report_error("mipmap shader compilation failed");
                 return false;
@@ -82,8 +88,7 @@ float depthMain(Varying v) : SV_Depth {
             return bool(out);
         };
         auto& ps = depth ? mip_depth_ps_ : mip_color_ps_;
-        if (!build("vsMain", "vs_5_0", mip_vs_) ||
-            !build(depth ? "depthMain" : "colorMain", "ps_5_0", ps))
+        if (!build("vsMain", "vs_5_0", mip_vs_) || !build(depth ? "depthMain" : "colorMain", "ps_5_0", ps))
             return nullptr;
         if (!mip_root_) {
             D3D12_DESCRIPTOR_RANGE1 range{};
@@ -114,7 +119,7 @@ float depthMain(Varying v) : SV_Depth {
             winrt::com_ptr<ID3DBlob> code, error;
             if (FAILED(inst_->lib.serialize_root_signature(&rs, code.put(), error.put())) ||
                 FAILED(device_->CreateRootSignature(0, code->GetBufferPointer(), code->GetBufferSize(),
-                                                     winrt::guid_of<ID3D12RootSignature>(), mip_root_.put_void()))) {
+                                                    winrt::guid_of<ID3D12RootSignature>(), mip_root_.put_void()))) {
                 report_error("mipmap root signature creation failed");
                 return nullptr;
             }
@@ -141,12 +146,14 @@ float depthMain(Varying v) : SV_Depth {
         ds.DepthWriteMask = depth ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
         ds.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
         ds.StencilReadMask = ds.StencilWriteMask = 0xff;
-        ds.FrontFace = ds.BackFace = {D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP,
-                                     D3D12_STENCIL_OP_KEEP, D3D12_COMPARISON_FUNC_ALWAYS};
+        ds.FrontFace = ds.BackFace = {D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP,
+                                      D3D12_COMPARISON_FUNC_ALWAYS};
         const auto fm = map_format(fmt);
         pd.NumRenderTargets = depth ? 0 : 1;
-        if (depth) pd.DSVFormat = fm.dsv;
-        else pd.RTVFormats[0] = fm.view;
+        if (depth)
+            pd.DSVFormat = fm.dsv;
+        else
+            pd.RTVFormats[0] = fm.view;
         winrt::com_ptr<ID3D12PipelineState> pso;
         if (FAILED(device_->CreateGraphicsPipelineState(&pd, winrt::guid_of<ID3D12PipelineState>(), pso.put_void()))) {
             report_error("mipmap graphics pipeline creation failed");
@@ -166,14 +173,17 @@ float depthMain(Varying v) : SV_Depth {
             !has(t->desc.usage, texture_usage::sampled) ||
             !has(device_.caps_.format_support(t->desc.format), format_use::mip_blit))
             return false;
-        if (t->mips <= 1) return true;
+        if (t->mips <= 1)
+            return true;
         const bool depth = is_depth_format(t->desc.format);
-        if (!has(t->desc.usage, depth ? texture_usage::depth_target : texture_usage::color_target)) return false;
+        if (!has(t->desc.usage, depth ? texture_usage::depth_target : texture_usage::color_target))
+            return false;
         auto* pso = device_.mip_pipeline(t->desc.format);
         uint32_t descriptors = 0;
         // Allocate all descriptors before recording anything. The frame ring
         // retains their contents until the submitted GPU frame completes.
-        if (!pso || !device_.in_frame_ || !device_.ring_alloc(device_.slot_, t->mips - 1, descriptors)) return false;
+        if (!pso || !device_.in_frame_ || !device_.ring_alloc(device_.slot_, t->mips - 1, descriptors))
+            return false;
         ID3D12DescriptorHeap* heaps[] = {device_.resource_heap_.heap(), device_.sampler_heap_.heap()};
         list_->SetDescriptorHeaps(2, heaps);
         list_->SetGraphicsRootSignature(device_.mip_root_.get());
@@ -187,14 +197,17 @@ float depthMain(Varying v) : SV_Depth {
             srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             srv.Texture2D.MostDetailedMip = i - 1;
             srv.Texture2D.MipLevels = 1;
-            device_.device_->CreateShaderResourceView(t->resource.get(), &srv, device_.resource_heap_.cpu(descriptors + i - 1));
+            device_.device_->CreateShaderResourceView(t->resource.get(), &srv,
+                                                      device_.resource_heap_.cpu(descriptors + i - 1));
             const texture_barrier begin[] = {
                 {h, state::copy_dst, state::shader_read_fragment, {i - 1, 1, 0, 1}, queue_, queue_},
                 {h, state::copy_dst, target, {i, 1, 0, 1}, queue_, queue_}};
             barrier(begin, {});
             const auto view = device_.render_view(*t, i, 0, depth);
-            if (depth) list_->OMSetRenderTargets(0, nullptr, FALSE, &view);
-            else list_->OMSetRenderTargets(1, &view, FALSE, nullptr);
+            if (depth)
+                list_->OMSetRenderTargets(0, nullptr, FALSE, &view);
+            else
+                list_->OMSetRenderTargets(1, &view, FALSE, nullptr);
             const uint32_t w = std::max(1u, t->desc.width >> i), ht = std::max(1u, t->desc.height >> i);
             const D3D12_VIEWPORT viewport{0, 0, static_cast<float>(w), static_cast<float>(ht), 0, 1};
             const D3D12_RECT scissor{0, 0, static_cast<LONG>(w), static_cast<LONG>(ht)};

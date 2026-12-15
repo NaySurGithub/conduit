@@ -13,6 +13,8 @@ namespace conduit::webgpu {
                 return WGPUPrimitiveTopology_LineList;
             case topology::point_list:
                 return WGPUPrimitiveTopology_PointList;
+            case topology::patch_list:
+                break; // WebGPU has no tessellation; such pipelines are rejected before this
             }
             return WGPUPrimitiveTopology_TriangleList;
         }

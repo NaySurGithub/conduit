@@ -586,10 +586,10 @@ namespace conduit::gles {
             shader_handle vertex, fragment, compute, tess_control, tess_evaluation;
             pipeline_layout_handle layout;
             auto operator<=>(const program_key& o) const {
-                return std::tie(vertex.value, fragment.value, compute.value, tess_control.value,
-                                tess_evaluation.value, layout.value) <=>
-                       std::tie(o.vertex.value, o.fragment.value, o.compute.value, o.tess_control.value,
-                                o.tess_evaluation.value, o.layout.value);
+                return std::tie(vertex.value, fragment.value, compute.value, tess_control.value, tess_evaluation.value,
+                                layout.value) <=> std::tie(o.vertex.value, o.fragment.value, o.compute.value,
+                                                           o.tess_control.value, o.tess_evaluation.value,
+                                                           o.layout.value);
             }
             bool operator==(const program_key&) const = default;
         };

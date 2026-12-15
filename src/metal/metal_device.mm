@@ -905,12 +905,12 @@ namespace conduit::metal {
         std::shared_ptr<timeline> done = completed_;
         std::shared_ptr<std::atomic<bool>> lost = lost_;
         [cb addCompletedHandler:^(id<MTLCommandBuffer> finished) {
-            if (finished.status == MTLCommandBufferStatusError) {
-                const NSInteger code = finished.error.code;
-                if (code == MTLCommandBufferErrorDeviceRemoved || code == MTLCommandBufferErrorAccessRevoked)
-                    lost->store(true, std::memory_order_relaxed);
-            }
-            done->raise(serial);
+          if (finished.status == MTLCommandBufferStatusError) {
+              const NSInteger code = finished.error.code;
+              if (code == MTLCommandBufferErrorDeviceRemoved || code == MTLCommandBufferErrorAccessRevoked)
+                  lost->store(true, std::memory_order_relaxed);
+          }
+          done->raise(serial);
         }];
         [cb commit];
     }

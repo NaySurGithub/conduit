@@ -143,7 +143,9 @@ class Variants(unittest.TestCase):
 
     def test_source_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:
-            root = pathlib.Path(folder)
+            # Dependencies come back resolved; on macOS the temporary folder sits behind the
+            # /var -> /private/var symlink, so compare against resolved paths.
+            root = pathlib.Path(folder).resolve()
             program, shared, nested = (root / x for x in ("program.slang", "shared.slang", "nested.slang"))
             program.write_text('#include "shared.slang"\nvoid vsMain() {}')
             shared.write_text('#include "nested.slang"\n')

@@ -188,7 +188,8 @@ namespace conduit::gles {
 #else
         constexpr bool web = false;
 #endif
-        features_.tessellation = supports_native_tessellation(features_.glsl_version, gl_.glPatchParameteri != nullptr, web);
+        features_.tessellation =
+            supports_native_tessellation(features_.glsl_version, gl_.glPatchParameteri != nullptr, web);
         features_.compute = level >= 31 && gl_.glDispatchCompute && gl_.glMemoryBarrier;
         features_.indirect = level >= 31 && gl_.glDrawElementsIndirect;
         features_.multi_draw_indirect =
@@ -766,8 +767,8 @@ namespace conduit::gles {
         std::lock_guard lock(program_mutex_);
         std::erase_if(programs_, [&](const auto& entry) {
             const program_key& k = entry.first;
-            return k.vertex == shader || k.fragment == shader || k.compute == shader ||
-                   k.tess_control == shader || k.tess_evaluation == shader;
+            return k.vertex == shader || k.fragment == shader || k.compute == shader || k.tess_control == shader ||
+                   k.tess_evaluation == shader;
         });
     }
 

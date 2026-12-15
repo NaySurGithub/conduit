@@ -134,7 +134,8 @@ float4 main(float4 p : SV_Position, float4 color : TEXCOORD0) : SV_Target { retu
     const auto* left = data + pitch * 32 + 16 * 4;
     const auto* right = data + pitch * 32 + 48 * 4;
     if (left[0] < 240 || left[1] > 10 || right[0] > 10 || right[1] < 240) {
-        std::fprintf(stderr, "geometry stage or stage switch failed: L=%u,%u R=%u,%u\n", left[0], left[1], right[0], right[1]);
+        std::fprintf(stderr, "geometry stage or stage switch failed: L=%u,%u R=%u,%u\n", left[0], left[1], right[0],
+                     right[1]);
         return 7;
     }
     std::puts("D3D11 geometry stage, uniform binding and pipeline switch readback passed");

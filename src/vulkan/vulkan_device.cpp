@@ -547,8 +547,8 @@ namespace conduit::vk {
         caps_.features.mesh_shaders = phys_.has("VK_EXT_mesh_shader");
         caps_.features.geometry_shaders = sup2.features.geometryShader != VK_FALSE;
         caps_.features.tessellation_shaders = ef.tessellationShader != VK_FALSE;
-        caps_.limits.max_patch_control_points = caps_.features.tessellation_shaders
-                                                    ? phys_.props.limits.maxTessellationPatchSize : 0;
+        caps_.limits.max_patch_control_points =
+            caps_.features.tessellation_shaders ? phys_.props.limits.maxTessellationPatchSize : 0;
         caps_.features.work_graphs = phys_.has("VK_AMDX_shader_enqueue");
         caps_.features.gpu_driven = caps_.features.multi_draw_indirect && caps_.features.draw_indirect_count;
         caps_.features.ray_tracing = phys_.has("VK_KHR_ray_query") && phys_.has("VK_KHR_acceleration_structure");
@@ -636,9 +636,9 @@ namespace conduit::vk {
             if (o & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)
                 use = use | format_use::storage;
             constexpr VkFormatFeatureFlags blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
-            if ((o & blit) == blit && (f == format::d32_float ||
-                ((o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) &&
-                 (o & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))))
+            if ((o & blit) == blit &&
+                (f == format::d32_float || ((o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) &&
+                                            (o & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))))
                 use = use | format_use::mip_blit;
             caps_.formats[i] = use;
         }
@@ -1091,7 +1091,8 @@ namespace conduit::vk {
             if (!caps_.features.geometry_shaders)
                 b.stageFlags &= ~VK_SHADER_STAGE_GEOMETRY_BIT;
             if (!caps_.features.tessellation_shaders)
-                b.stageFlags &= ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
+                b.stageFlags &=
+                    ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
             switch (e.type) {
             case binding_type::uniform_buffer:
                 b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -1370,7 +1371,8 @@ namespace conduit::vk {
             if (!caps_.features.geometry_shaders)
                 pcr.stageFlags &= ~VK_SHADER_STAGE_GEOMETRY_BIT;
             if (!caps_.features.tessellation_shaders)
-                pcr.stageFlags &= ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
+                pcr.stageFlags &=
+                    ~(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
             pcr.size = desc.push_constant_bytes;
             li.pushConstantRangeCount = 1;
             li.pPushConstantRanges = &pcr;
@@ -1493,7 +1495,7 @@ namespace conduit::vk {
         shader_rec* te = shaders_.get(desc.tessellation_evaluation);
         if (!valid_tessellation(desc, caps_.limits.max_patch_control_points) ||
             (uses_tessellation(desc) && (!tc || !te || tc->stage != shader_stage::tessellation_control ||
-                                        te->stage != shader_stage::tessellation_evaluation))) {
+                                         te->stage != shader_stage::tessellation_evaluation))) {
             report_error("CreateGraphicsPipeline: invalid or unsupported tessellation stages/patch size");
             return {};
         }
@@ -1520,12 +1522,20 @@ namespace conduit::vk {
         if (tc && te) {
             job->tc_entry = tc->entry;
             job->te_entry = te->entry;
-            stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-                                     VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, *tc->module,
-                                     job->tc_entry.c_str(), nullptr};
-            stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-                                     VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, *te->module,
-                                     job->te_entry.c_str(), nullptr};
+            stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                     nullptr,
+                                     0,
+                                     VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
+                                     *tc->module,
+                                     job->tc_entry.c_str(),
+                                     nullptr};
+            stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                     nullptr,
+                                     0,
+                                     VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT,
+                                     *te->module,
+                                     job->te_entry.c_str(),
+                                     nullptr};
         }
         if (gs)
             stages[stage_count++] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -1687,7 +1697,8 @@ namespace conduit::vk {
         pi.pStages = stages;
         pi.pVertexInputState = &vi;
         pi.pInputAssemblyState = &ia;
-        if (tc && te) pi.pTessellationState = &job->tess;
+        if (tc && te)
+            pi.pTessellationState = &job->tess;
         pi.pViewportState = &vp;
         pi.pRasterizationState = &rs;
         pi.pMultisampleState = &ms;
@@ -1695,8 +1706,8 @@ namespace conduit::vk {
         pi.pColorBlendState = &cb;
         pi.pDynamicState = &dyn;
         pi.layout = layout->layout;
-        job->modules = {vs->module, gs ? gs->module : nullptr, fs ? fs->module : nullptr,
-                        tc ? tc->module : nullptr, te ? te->module : nullptr};
+        job->modules = {vs->module, gs ? gs->module : nullptr, fs ? fs->module : nullptr, tc ? tc->module : nullptr,
+                        te ? te->module : nullptr};
         job->layout = layout->owner;
 
         pipeline_rec rec;

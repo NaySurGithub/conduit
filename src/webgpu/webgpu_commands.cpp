@@ -108,8 +108,7 @@ namespace conduit::webgpu {
             return;
         buffer* d = device_.buffers_.get(dst);
         buffer* s = device_.buffers_.get(src);
-        if (!d || !s || size > UINT64_MAX - 3 ||
-            !detail::valid_copy_range(d->gpu_size, dst_offset, size) ||
+        if (!d || !s || size > UINT64_MAX - 3 || !detail::valid_copy_range(d->gpu_size, dst_offset, size) ||
             !detail::valid_copy_range(s->gpu_size, src_offset, size) || dst == src) {
             device_.report_error("CopyBuffer: bad handle or range");
             return;

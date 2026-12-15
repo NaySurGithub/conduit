@@ -414,8 +414,7 @@ namespace conduit::d3d11 {
         // A driver reset (TDR) or removal. Without this the caller never learns the device is gone:
         // every fence wait then runs to its timeout and the game appears frozen or crashes.
         bool lost() const override {
-            return lost_.load(std::memory_order_relaxed) ||
-                   (device_ && device_->GetDeviceRemovedReason() != S_OK);
+            return lost_.load(std::memory_order_relaxed) || (device_ && device_->GetDeviceRemovedReason() != S_OK);
         }
         void mark_lost() { lost_.store(true, std::memory_order_relaxed); }
 

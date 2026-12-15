@@ -149,7 +149,8 @@ namespace conduit {
         if (index >= programs_.size())
             return {};
         const uint8_t id = stage_id(stage);
-        if (id == UINT8_MAX) return {};
+        if (id == UINT8_MAX)
+            return {};
         for (const blob& b : blobs_[index])
             if (b.stage == id && b.target == static_cast<uint8_t>(target))
                 return data_.subspan(b.offset, b.bytes);

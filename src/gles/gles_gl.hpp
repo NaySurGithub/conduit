@@ -69,7 +69,7 @@
     X(glCompressedTexSubImage2D)                                                                                       \
     X(glCompressedTexSubImage3D)                                                                                       \
     X(glTexParameteri)                                                                                                 \
-    X(glGenerateMipmap)                                                                                                 \
+    X(glGenerateMipmap)                                                                                                \
     X(glGenSamplers)                                                                                                   \
     X(glDeleteSamplers)                                                                                                \
     X(glBindSampler)                                                                                                   \
@@ -132,7 +132,7 @@
     X(glProgramParameteri, void, (GLuint, GLenum, GLint))                                                              \
     X(glMapBufferRange, void*, (GLenum, GLintptr, GLsizeiptr, GLbitfield))                                             \
     X(glUnmapBuffer, GLboolean, (GLenum))                                                                              \
-    X(glPatchParameteri, void, (GLenum, GLint))                                                                          \
+    X(glPatchParameteri, void, (GLenum, GLint))                                                                        \
     X(glDispatchCompute, void, (GLuint, GLuint, GLuint))                                                               \
     X(glDispatchComputeIndirect, void, (GLintptr))                                                                     \
     X(glDrawElementsIndirect, void, (GLenum, GLenum, const void*))                                                     \

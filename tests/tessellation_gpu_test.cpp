@@ -157,12 +157,12 @@ int main(int argc, char** argv) {
     const auto* left = pixel(16, 32);
     const auto* right = pixel(48, 32);
     const auto* middle = pixel(32, 32);
-    const bool match = left[0] > 240 && left[1] < 10 && right[0] < 10 && right[1] > 240 &&
-                       middle[0] < 10 && middle[1] < 10;
+    const bool match =
+        left[0] > 240 && left[1] < 10 && right[0] < 10 && right[1] > 240 && middle[0] < 10 && middle[1] < 10;
     const auto report = dev->debug_report();
     if (!match || !report.empty()) {
-        std::fprintf(stderr, "unexpected patch colors L=%u,%u R=%u,%u C=%u,%u\n%s", left[0], left[1],
-                     right[0], right[1], middle[0], middle[1], report.c_str());
+        std::fprintf(stderr, "unexpected patch colors L=%u,%u R=%u,%u C=%u,%u\n%s", left[0], left[1], right[0],
+                     right[1], middle[0], middle[1], report.c_str());
         return 8;
     }
     std::puts("native tessellation render/readback passed");
