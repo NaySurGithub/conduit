@@ -198,7 +198,7 @@ namespace {
         done.fill(9);
         while (active.load(std::memory_order_acquire)) {
             queue.seal(done);
-            queue.collect(done);
+            queue.collect_if_pending([&] { return done; });
             std::this_thread::yield();
         }
         for (auto& thread : producers)
@@ -206,6 +206,37 @@ namespace {
         queue.flush_all();
         CHECK(released == 12000);
         CHECK(queue.pending() == 0);
+    }
+
+    void test_idle_retirement_poll() {
+        retire_queue queue;
+        const queue_serials done{};
+        int polls = 0;
+        int released = 0;
+        const auto poll = [&] {
+            queue.collect_if_pending([&] {
+                ++polls;
+                return done;
+            });
+        };
+        poll();
+        queue.defer([&] { ++released; });
+        poll();
+        CHECK(polls == 0 && released == 0);
+
+        queue.seal(done);
+        poll();
+        poll();
+        CHECK(polls == 1 && released == 1);
+
+        queue.push(done, [&] { ++released; });
+        queue.flush_all();
+        poll();
+        CHECK(polls == 1 && released == 2);
+
+        queue.push(done, [&] { ++released; });
+        poll();
+        CHECK(polls == 2 && released == 3 && queue.pending() == 0);
     }
 
     size_t linear_find(std::span<const bind_layout_entry> entries, uint32_t binding) {
@@ -258,6 +289,7 @@ int main() {
     test_retirement_differential();
     test_reentrant_release();
     test_concurrent_retirement();
+    test_idle_retirement_poll();
     test_binding_lookup();
     std::printf("conduit common CPU tests: %s\n", failed ? "FAIL" : "PASS");
     return failed ? 1 : 0;

@@ -2,6 +2,7 @@
 #include <conduit/types.hpp>
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <list>
 #include <mutex>
@@ -42,20 +43,17 @@ namespace conduit {
         }
 
         template <class Query> void collect_if_pending(Query&& query) {
-            {
-                std::lock_guard lock(mutex_);
-                if (items_.empty())
-                    return;
-            }
-            // Query outside the queue lock. Work sealed after the empty check
-            // will be handled on the next poll, just as with an ordinary poll.
-            collect(query());
+            // Idle frame polls don't need the queue lock or a driver query.
+            if (has_sealed_work_.load(std::memory_order_acquire))
+                collect(query());
         }
 
         void collect(const queue_serials& completed) {
             std::list<batch> running;
             {
                 std::lock_guard lock(mutex_);
+                if (items_.empty())
+                    return;
                 // begin/end frame polling can observe the same completed fence values.
                 // With no newly sealed or pushed callbacks, an identical poll cannot
                 // release anything else. Cache only this exact vector, not an ordering assumption.
@@ -75,8 +73,10 @@ namespace conduit {
                         break;
                     }
                 }
-                if (items_.empty())
+                if (items_.empty()) {
                     monotone_ = true;
+                    has_sealed_work_.store(false, std::memory_order_release);
+                }
             }
             invoke(running);
             recycle(running);
@@ -92,6 +92,7 @@ namespace conduit {
                 pending_ = 0;
                 scan_valid_ = false;
                 monotone_ = true;
+                has_sealed_work_.store(false, std::memory_order_release);
             }
             invoke(all);
             for (auto& release : open)
@@ -120,6 +121,8 @@ namespace conduit {
             else
                 items_.splice(items_.end(), spare_, spare_.begin());
             items_.back().serials = serials;
+            if (items_.size() == 1)
+                has_sealed_work_.store(true, std::memory_order_release);
         }
 
         static void invoke(std::list<batch>& batches) {
@@ -158,6 +161,7 @@ namespace conduit {
         mutable std::mutex mutex_;
         std::list<batch> items_, spare_;
         std::vector<std::function<void()>> open_;
+        std::atomic<bool> has_sealed_work_{false}; // Mirrors !items_.empty(); writers hold mutex_.
         size_t pending_ = 0;
         queue_serials last_completed_{};
         bool scan_valid_ = false;
