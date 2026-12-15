@@ -419,6 +419,9 @@ namespace conduit::metal {
         memory_budget query_memory_budget() override;
         device_stats stats() const override;
         float timestamp_period_ns() const override { return timestamp_period_; }
+        // Set when a command buffer fails because the GPU was removed or the driver revoked access
+        // (eGPU unplugged, GPU reset); the application then rebuilds instead of drawing into nothing.
+        bool lost() const override { return lost_->load(std::memory_order_relaxed); }
 
         id<MTLDevice> dev() const { return device_; }
         id<MTLCommandQueue> queue() const { return queue_; }
@@ -474,6 +477,7 @@ namespace conduit::metal {
         // it, so pacing a frame needs no command buffer of its own
         std::atomic<uint64_t> committed_{0};
         std::shared_ptr<timeline> completed_ = std::make_shared<timeline>();
+        std::shared_ptr<std::atomic<bool>> lost_ = std::make_shared<std::atomic<bool>>(false);
         std::array<uint64_t, 8> frame_serials_{};
         std::mutex list_mutex_;
         std::vector<std::unique_ptr<cmd_list>> lists_;

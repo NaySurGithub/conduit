@@ -82,7 +82,9 @@ namespace conduit::d3d11 {
                                                ? DXGI_PRESENT_ALLOW_TEARING
                                                : 0;
                 auto lock = device_.lock_context();
-                chain_->Present(interval, present_flags);
+                const HRESULT hr = chain_->Present(interval, present_flags);
+                if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG)
+                    device_.mark_lost();
             }
 
             bool resize(uint32_t w, uint32_t h) override {

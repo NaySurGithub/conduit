@@ -1011,7 +1011,19 @@ namespace conduit::d3d11 {
     void device::poll_fence(fence& f) {
         while (!f.pending.empty()) {
             auto& [value, query] = f.pending.front();
-            if (immediate_->GetData(query.get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK)
+            const HRESULT hr = immediate_->GetData(query.get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            if (FAILED(hr)) {
+                // The device was removed: no query will ever complete. Release every waiter and
+                // report the loss through lost() so the application can recover.
+                mark_lost();
+                for (auto& [pending, done] : f.pending) {
+                    f.value = (std::max)(f.value, pending);
+                    free_queries_.push_back(std::move(done));
+                }
+                f.pending.clear();
+                break;
+            }
+            if (hr != S_OK)
                 break;
             f.value = (std::max)(f.value, value);
             free_queries_.push_back(std::move(query));
@@ -1085,6 +1097,8 @@ namespace conduit::d3d11 {
 
     void device::begin_frame() {
         frame_++;
+        if (lost())
+            return;
         const uint64_t behind = (std::max)(1u, options_.frames_in_flight);
         if (frame_ > behind)
             wait_fence(frame_fence_, frame_ - behind, 2'000'000'000ull);

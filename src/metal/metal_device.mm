@@ -903,7 +903,15 @@ namespace conduit::metal {
     void device::commit(id<MTLCommandBuffer> cb) {
         const uint64_t serial = committed_.fetch_add(1, std::memory_order_relaxed) + 1;
         std::shared_ptr<timeline> done = completed_;
-        [cb addCompletedHandler:^(id<MTLCommandBuffer>) { done->raise(serial); }];
+        std::shared_ptr<std::atomic<bool>> lost = lost_;
+        [cb addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+            if (finished.status == MTLCommandBufferStatusError) {
+                const NSInteger code = finished.error.code;
+                if (code == MTLCommandBufferErrorDeviceRemoved || code == MTLCommandBufferErrorAccessRevoked)
+                    lost->store(true, std::memory_order_relaxed);
+            }
+            done->raise(serial);
+        }];
         [cb commit];
     }
 

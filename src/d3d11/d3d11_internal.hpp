@@ -411,6 +411,13 @@ namespace conduit::d3d11 {
         memory_budget query_memory_budget() override;
         device_stats stats() const override;
         float timestamp_period_ns() const override { return 1.0f; }
+        // A driver reset (TDR) or removal. Without this the caller never learns the device is gone:
+        // every fence wait then runs to its timeout and the game appears frozen or crashes.
+        bool lost() const override {
+            return lost_.load(std::memory_order_relaxed) ||
+                   (device_ && device_->GetDeviceRemovedReason() != S_OK);
+        }
+        void mark_lost() { lost_.store(true, std::memory_order_relaxed); }
 
         ID3D11Device* dev() const { return device_.get(); }
         ID3D11Device1* dev1() const { return device1_.get(); }
@@ -470,6 +477,7 @@ namespace conduit::d3d11 {
         std::mutex ctx_mutex_;
         std::mutex view_mutex_;
         std::mutex fence_mutex_;
+        std::atomic<bool> lost_{false};
         std::mutex list_mutex_;
         std::mutex shader_cache_mutex_;
         std::vector<std::unique_ptr<cmd_list>> lists_;
