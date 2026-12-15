@@ -132,19 +132,20 @@ namespace conduit::gles {
 
         class gles_instance final : public instance {
         public:
-            explicit gles_instance(const instance_options& options) : options_(options) {}
+            gles_instance(const instance_options& options, gl_flavor flavor) : options_(options), flavor_(flavor) {}
 
             bool init() {
-                if (!platform_available())
+                if (!platform_available(flavor_))
                     return false;
                 gl_info info;
                 std::string error;
-                if (!probe_gl(info, error))
+                if (!probe_gl(flavor_, info, error))
                     return false;
+                const bool desktop = flavor_ == gl_flavor::desktop;
                 adapter_info a;
-                a.api = api::gles;
+                a.api = desktop ? api::opengl : api::gles;
                 a.index = 0;
-                a.name = info.renderer.empty() ? "OpenGL ES" : info.renderer;
+                a.name = info.renderer.empty() ? (desktop ? "OpenGL" : "OpenGL ES") : info.renderer;
                 a.vendor_id = vendor_from(info.vendor, info.renderer);
                 std::string lower = info.renderer;
                 std::transform(lower.begin(), lower.end(), lower.begin(),
@@ -155,15 +156,15 @@ namespace conduit::gles {
                 a.type = software ? adapter_type::cpu : adapter_type::integrated;
                 a.driver_name = info.version;
                 a.api_version = (info.major << 22) | (info.minor << 12);
-                if (info.major < 3) {
+                if (desktop ? info.major * 10 + info.minor < 41 : info.major < 3) {
                     a.usable = false;
-                    a.unusable_reason = "needs OpenGL ES 3.0 or WebGL 2";
+                    a.unusable_reason = desktop ? "needs OpenGL 4.1" : "needs OpenGL ES 3.0 or WebGL 2";
                 }
                 adapters_.push_back(std::move(a));
                 return true;
             }
 
-            api get_api() const override { return api::gles; }
+            api get_api() const override { return flavor_ == gl_flavor::desktop ? api::opengl : api::gles; }
             const std::vector<adapter_info>& adapters() const override { return adapters_; }
 
             std::unique_ptr<conduit::device> create_device(const device_options& options) override {
@@ -180,6 +181,7 @@ namespace conduit::gles {
 
         private:
             instance_options options_;
+            gl_flavor flavor_ = gl_flavor::es;
             std::vector<adapter_info> adapters_;
         };
     }
@@ -194,7 +196,14 @@ namespace conduit::gles {
 
 namespace conduit::backends {
     std::unique_ptr<conduit::instance> create_gles_instance(const instance_options& options) {
-        auto instance = std::make_unique<gles::gles_instance>(options);
+        auto instance = std::make_unique<gles::gles_instance>(options, gles::gl_flavor::es);
+        if (!instance->init())
+            return nullptr;
+        return instance;
+    }
+
+    std::unique_ptr<conduit::instance> create_opengl_instance(const instance_options& options) {
+        auto instance = std::make_unique<gles::gles_instance>(options, gles::gl_flavor::desktop);
         if (!instance->init())
             return nullptr;
         return instance;

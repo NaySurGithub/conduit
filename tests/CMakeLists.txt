@@ -106,6 +106,11 @@ if(CONDUIT_GLSLANG_VALIDATOR AND NOT EMSCRIPTEN AND (CONDUIT_VULKAN OR CONDUIT_G
             set_tests_properties(tessellation_gpu_${id} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
         endif()
     endforeach()
+    # desktop OpenGL runs on the OpenGL ES backend
+    if(CONDUIT_GLES AND NOT APPLE AND NOT ANDROID)
+        add_test(NAME tessellation_gpu_opengl COMMAND tessellation_gpu_test "${tess_dir}" opengl)
+        set_tests_properties(tessellation_gpu_opengl PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+    endif()
 endif()
 
 # Native geometry and mip readback tests do not need the Slang test pack.
@@ -123,6 +128,10 @@ if(NOT EMSCRIPTEN AND NOT CONDUIT_UWP AND (CONDUIT_D3D12 OR CONDUIT_D3D11 OR CON
             set_tests_properties(${id}_mip_gpu_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
         endif()
     endforeach()
+    if(CONDUIT_GLES AND NOT APPLE AND NOT ANDROID)
+        add_test(NAME opengl_mip_gpu_test COMMAND d3d12_mip_gpu_test opengl)
+        set_tests_properties(opengl_mip_gpu_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+    endif()
 endif()
 
 option(CONDUIT_REQUIRE_GPU_TESTS "Fail configuration if no native GPU test can be registered" OFF)

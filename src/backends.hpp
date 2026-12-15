@@ -28,4 +28,6 @@ namespace conduit::backends {
     std::unique_ptr<instance> create_metal_instance(const instance_options& options);
     std::unique_ptr<instance> create_webgpu_instance(const instance_options& options);
     std::unique_ptr<instance> create_gles_instance(const instance_options& options);
+    // desktop OpenGL 4.1+ core profile, run by the OpenGL ES backend
+    std::unique_ptr<instance> create_opengl_instance(const instance_options& options);
 }

@@ -8,8 +8,10 @@
 #include <vector>
 
 namespace conduit {
-    // gles is the last resort: OpenGL ES 3.0 and up on phones, and WebGL 2 for browsers without WebGPU
-    enum class api : uint8_t { none, vulkan, d3d12, d3d11, metal, webgpu, gles };
+    // gles is the last resort: OpenGL ES 3.0 and up on phones, and WebGL 2 for browsers without WebGPU.
+    // opengl is desktop OpenGL (4.1 core and up) on Windows, Linux, the BSDs and macOS, for drivers whose
+    // OpenGL is better than their other APIs; the same backend runs it
+    enum class api : uint8_t { none, vulkan, d3d12, d3d11, metal, webgpu, gles, opengl };
 
     constexpr const char* api_name(conduit::api api) {
         switch (api) {
@@ -25,6 +27,8 @@ namespace conduit {
             return "WebGPU";
         case conduit::api::gles:
             return "OpenGL ES";
+        case conduit::api::opengl:
+            return "OpenGL";
         default:
             return "None";
         }
@@ -44,6 +48,8 @@ namespace conduit {
             return "webgpu";
         case conduit::api::gles:
             return "gles";
+        case conduit::api::opengl:
+            return "opengl";
         default:
             return "none";
         }

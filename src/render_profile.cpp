@@ -143,6 +143,9 @@ namespace conduit {
                 return 30.0;
             case conduit::api::gles:
                 return 5.0;
+            // above OpenGL ES (where both exist the desktop driver is the better one), below every native API
+            case conduit::api::opengl:
+                return 8.0;
             default:
                 return 0.0;
             }
@@ -247,6 +250,8 @@ namespace conduit {
             level = (std::min)(level, large_apple ? 3 : 2);
         if (a.api == api::gles)
             level = (std::min)(level, 1);
+        if (a.api == api::opengl)
+            level = (std::min)(level, 2);
         if (c.have_caps) {
             const device_features& f = c.caps.features;
             // elsewhere a driver without multi draw indirect is an old one
@@ -635,7 +640,8 @@ namespace conduit {
                 (std::min)(p.upload_ring_bytes, (std::max)(p.memory_budget_bytes / 32, uint64_t{4} << 20));
 
         if (user.allow_upscaling && p.tier >= tier::low) {
-            if (adapter.vendor_id == vendor_id::nvidia && p.api != api::d3d11 && p.api != api::gles)
+            if (adapter.vendor_id == vendor_id::nvidia && p.api != api::d3d11 && p.api != api::gles &&
+                p.api != api::opengl)
                 p.upscalers.push_back(upscaler::dlss);
             if (adapter.vendor_id == vendor_id::intel && discrete)
                 p.upscalers.push_back(upscaler::xess);

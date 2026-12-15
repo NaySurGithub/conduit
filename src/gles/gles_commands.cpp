@@ -505,8 +505,13 @@ namespace conduit::gles {
         bind_framebuffer(GL_DRAW_FRAMEBUFFER, 0);
         // the image is stored top row first, the window wants the bottom row first
         const GLint sw = static_cast<GLint>(t->desc.width), sh = static_cast<GLint>(t->desc.height);
+        // the window takes the stored bytes as they are, like an OpenGL ES window surface does
+        if (features_.desktop)
+            gl_.glDisable(0x8DB9 /* GL_FRAMEBUFFER_SRGB */);
         gl_.glBlitFramebuffer(0, 0, sw, sh, 0, static_cast<GLint>(dh), static_cast<GLint>(dw), 0, GL_COLOR_BUFFER_BIT,
                               sw == static_cast<GLint>(dw) && sh == static_cast<GLint>(dh) ? GL_NEAREST : GL_LINEAR);
+        if (features_.desktop)
+            gl_.glEnable(0x8DB9 /* GL_FRAMEBUFFER_SRGB */);
         gl_.glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
         surface.swap();
     }

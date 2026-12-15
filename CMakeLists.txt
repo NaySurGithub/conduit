@@ -154,6 +154,9 @@ if(CONDUIT_GLES)
         src/gles/gles_pipeline.cpp
         src/gles/gles_commands.cpp
         src/gles/gles_instance.cpp)
+    if(WIN32)
+        list(APPEND CONDUIT_SOURCES src/gles/gles_platform_wgl.cpp)
+    endif()
     foreach(f spirv_cross.cpp spirv_glsl.cpp spirv_cfg.cpp spirv_parser.cpp spirv_cross_parsed_ir.cpp)
         list(APPEND CONDUIT_SOURCES "${spirv_cross_SOURCE_DIR}/${f}")
         set_source_files_properties("${spirv_cross_SOURCE_DIR}/${f}" PROPERTIES SKIP_LINTING ON COMPILE_OPTIONS "-w")

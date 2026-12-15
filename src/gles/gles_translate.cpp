@@ -54,7 +54,7 @@ namespace conduit::gles {
 
     bool translate_stage(const std::vector<uint32_t>& words, shader_stage stage, const std::string& entry,
                          uint32_t glsl_version, bool tessellated, const pipeline_layout& layout, translated_stage& out,
-                         std::string& error) {
+                         std::string& error, uint32_t desktop_glsl) {
         try {
             sc::CompilerGLSL compiler(words);
             const spv::ExecutionModel model = model_of(stage);
@@ -80,8 +80,9 @@ namespace conduit::gles {
             compiler.set_entry_point(entry_name, model);
 
             sc::CompilerGLSL::Options options;
-            options.es = true;
-            options.version = glsl_version;
+            // OpenGL ES GLSL, or desktop core GLSL for a desktop context (the same program either way)
+            options.es = desktop_glsl == 0;
+            options.version = desktop_glsl ? desktop_glsl : glsl_version;
             options.enable_420pack_extension = false;
             options.separate_shader_objects = false;
             options.emit_push_constant_as_uniform_buffer = true;

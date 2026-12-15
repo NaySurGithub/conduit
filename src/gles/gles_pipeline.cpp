@@ -153,7 +153,9 @@ namespace conduit::gles {
         }
 
         // ES 3.0 requires a fragment shader in every program
-        const char* empty_fragment(uint32_t version) {
+        std::string empty_fragment(uint32_t version, uint32_t desktop_glsl) {
+            if (desktop_glsl)
+                return "#version " + std::to_string(desktop_glsl) + " core\nvoid main() {}\n";
             switch (version) {
             case 320:
                 return "#version 320 es\nprecision mediump float;\nvoid main() {}\n";
@@ -413,7 +415,7 @@ namespace conduit::gles {
         for (stage_source& s : stages) {
             std::string error;
             if (!translate_stage(s.source->words, s.source->stage, s.source->entry, features_.glsl_version, tessellated,
-                                 *layout, s.translated, error)) {
+                                 *layout, s.translated, error, features_.desktop_glsl)) {
                 std::string message = "shader translation failed (";
                 message += label;
                 message += "): ";
@@ -436,7 +438,7 @@ namespace conduit::gles {
                 binary_key += s.translated.glsl;
             }
             if (graphics && !graphics->fragment)
-                binary_key += empty_fragment(features_.glsl_version);
+                binary_key += empty_fragment(features_.glsl_version, features_.desktop_glsl);
         }
         bool linked = thread_.call([&] {
             GLuint program = gl_.glCreateProgram();
@@ -468,8 +470,10 @@ namespace conduit::gles {
                 };
                 for (const stage_source& s : stages)
                     compile(s.type, s.translated.glsl.c_str());
+                // compile() keeps the source pointer for its error log: the text has to outlive the loop
+                const std::string empty = empty_fragment(features_.glsl_version, features_.desktop_glsl);
                 if (graphics && !graphics->fragment)
-                    compile(GL_FRAGMENT_SHADER, empty_fragment(features_.glsl_version));
+                    compile(GL_FRAGMENT_SHADER, empty.c_str());
                 for (const auto& [s, source] : shaders)
                     gl_.glAttachShader(program, s);
                 gl_.glLinkProgram(program);

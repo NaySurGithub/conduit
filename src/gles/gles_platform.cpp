@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -33,12 +35,18 @@
 #endif
 
 namespace conduit::gles {
-    bool parse_gl_version(const std::string& version, uint32_t& major, uint32_t& minor) {
-        const size_t at = version.find("OpenGL ES ");
-        if (at == std::string::npos)
-            return false;
+    bool parse_gl_version(const std::string& version, uint32_t& major, uint32_t& minor, gl_flavor flavor) {
+        size_t at = 0;
+        if (flavor == gl_flavor::es) {
+            at = version.find("OpenGL ES ");
+            if (at == std::string::npos)
+                return false;
+            at += 10;
+        } else if (version.find("OpenGL ES") != std::string::npos) {
+            return false; // an ES context where a desktop one was asked for
+        }
         unsigned maj = 0, min = 0;
-        if (std::sscanf(version.c_str() + at + 10, "%u.%u", &maj, &min) < 1)
+        if (std::sscanf(version.c_str() + at, "%u.%u", &maj, &min) < 1)
             return false;
         major = maj;
         minor = min;
@@ -214,18 +222,26 @@ namespace conduit::gles {
         };
     }
 
-    bool platform_available() {
-        return true;
+    bool platform_available(gl_flavor flavor) {
+        return flavor == gl_flavor::es; // a browser offers WebGL 2 only
     }
 
-    std::unique_ptr<gl_context> create_gl_context(bool, std::string& error) {
+    std::unique_ptr<gl_context> create_gl_context(gl_flavor flavor, bool, std::string& error) {
+        if (flavor != gl_flavor::es) {
+            error = "desktop OpenGL is not available in a browser";
+            return nullptr;
+        }
         auto context = std::make_unique<web_context>();
         if (!context->init(error))
             return nullptr;
         return context;
     }
 
-    bool probe_gl(gl_info& info, std::string& error) {
+    bool probe_gl(gl_flavor flavor, gl_info& info, std::string& error) {
+        if (flavor != gl_flavor::es) {
+            error = "desktop OpenGL is not available in a browser";
+            return false;
+        }
         char vendor[256] = {}, renderer[256] = {};
         if (!conduit_gles_probe(vendor, renderer, static_cast<int>(sizeof(vendor)))) {
             error = "this browser has no WebGL 2";
@@ -239,6 +255,18 @@ namespace conduit::gles {
         return true;
     }
 #else
+#ifndef EGL_CONTEXT_OPENGL_PROFILE_MASK
+#define EGL_CONTEXT_OPENGL_PROFILE_MASK 0x30FD
+#endif
+#ifndef EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT
+#define EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT 0x00000001
+#endif
+#ifndef EGL_OPENGL_API
+#define EGL_OPENGL_API 0x30A2
+#endif
+#ifndef EGL_OPENGL_BIT
+#define EGL_OPENGL_BIT 0x0008
+#endif
     namespace {
 #define CONDUIT_EGL_FUNCTIONS(X)                                                                                       \
     X(eglGetProcAddress)                                                                                               \
@@ -296,12 +324,20 @@ namespace conduit::gles {
         constexpr const char* gles_names[] = {"libGLESv2.so.2", "libGLESv2.so"};
 #endif
 #endif
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__ANDROID__)
+        // desktop OpenGL entry points: the GLVND dispatch library, else the classic libGL
+        constexpr const char* gl_names[] = {"libOpenGL.so.0", "libGL.so.1", "libGL.so"};
+#else
+        constexpr const char* gl_names[] = {""};
+#endif
 
         struct libraries {
             lib_handle egl = nullptr;
             lib_handle gles = nullptr;
+            lib_handle gl = nullptr;
             egl_api api;
-            bool loaded = false;
+            bool loaded = false;         // EGL and OpenGL ES
+            bool loaded_desktop = false; // EGL and desktop OpenGL
         };
 
         // loaded once and kept for the life of the process: unloading a GL driver while anything still points into it
@@ -319,7 +355,12 @@ namespace conduit::gles {
                     if (out.gles)
                         break;
                 }
-                if (!out.egl || !out.gles)
+                for (const char* name : gl_names) {
+                    out.gl = *name ? open_library(name) : lib_handle{};
+                    if (out.gl)
+                        break;
+                }
+                if (!out.egl || (!out.gles && !out.gl))
                     return out;
                 bool ok = true;
 #define CONDUIT_EGL_LOAD(fn)                                                                                           \
@@ -327,7 +368,8 @@ namespace conduit::gles {
     ok = ok && out.api.fn != nullptr;
                 CONDUIT_EGL_FUNCTIONS(CONDUIT_EGL_LOAD)
 #undef CONDUIT_EGL_LOAD
-                out.loaded = ok;
+                out.loaded = ok && out.gles;
+                out.loaded_desktop = ok && out.gl;
                 return out;
             }();
             return l;
@@ -373,10 +415,12 @@ namespace conduit::gles {
                 }
             }
 
-            bool init(bool debug, std::string& error) {
+            bool init(bool desktop, bool debug, std::string& error) {
                 libraries& l = libs();
-                if (!l.loaded) {
-                    error = "no EGL and OpenGL ES libraries on this system";
+                desktop_ = desktop;
+                if (desktop ? !l.loaded_desktop : !l.loaded) {
+                    error = desktop ? "no EGL and desktop OpenGL libraries on this system"
+                                    : "no EGL and OpenGL ES libraries on this system";
                     return false;
                 }
                 const egl_api& egl = l.api;
@@ -393,26 +437,34 @@ namespace conduit::gles {
                 }
                 extensions_ =
                     egl.eglQueryString(display_, EGL_EXTENSIONS) ? egl.eglQueryString(display_, EGL_EXTENSIONS) : "";
-                if (!egl.eglBindAPI(EGL_OPENGL_ES_API)) {
-                    error = "eglBindAPI(OpenGL ES) failed";
+                if (!bind_api()) {
+                    error = desktop ? "eglBindAPI(OpenGL) failed" : "eglBindAPI(OpenGL ES) failed";
                     return false;
                 }
                 surfaceless_ = has_egl_extension(extensions_.c_str(), "EGL_KHR_surfaceless_context");
 
                 if (!choose_config()) {
-                    error = "no EGL config for OpenGL ES 3";
+                    error = desktop ? "no EGL config for desktop OpenGL" : "no EGL config for OpenGL ES 3";
                     return false;
                 }
                 struct version {
                     EGLint major, minor;
                 };
-                static constexpr version versions[] = {{3, 2}, {3, 1}, {3, 0}};
+                static constexpr version es_versions[] = {{3, 2}, {3, 1}, {3, 0}};
+                // core profiles only; 4.1 is the oldest with every entry point the backend needs
+                static constexpr version desktop_versions[] = {{4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}};
+                const auto versions =
+                    desktop ? std::span<const version>(desktop_versions) : std::span<const version>(es_versions);
                 for (const version& v : versions) {
                     std::vector<EGLint> attributes = {EGL_CONTEXT_MAJOR_VERSION, v.major};
                     if (v.minor > 0 || major > 1 || minor >= 5 ||
                         has_egl_extension(extensions_.c_str(), "EGL_KHR_create_context")) {
                         attributes.push_back(EGL_CONTEXT_MINOR_VERSION);
                         attributes.push_back(v.minor);
+                    }
+                    if (desktop) {
+                        attributes.push_back(EGL_CONTEXT_OPENGL_PROFILE_MASK);
+                        attributes.push_back(EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT);
                     }
                     if (debug) {
                         attributes.push_back(EGL_CONTEXT_OPENGL_DEBUG);
@@ -424,7 +476,8 @@ namespace conduit::gles {
                         break;
                 }
                 if (context_ == EGL_NO_CONTEXT) {
-                    error = "eglCreateContext failed for OpenGL ES 3.0 to 3.2";
+                    error = desktop ? "eglCreateContext failed for OpenGL 4.1 to 4.6 core"
+                                    : "eglCreateContext failed for OpenGL ES 3.0 to 3.2";
                     return false;
                 }
                 if (!surfaceless_) {
@@ -448,7 +501,11 @@ namespace conduit::gles {
 
             bool make_current() override {
                 bound_ = nullptr;
-                return libs().api.eglMakeCurrent(display_, pbuffer_, pbuffer_, context_) == EGL_TRUE;
+                return bind_api() && libs().api.eglMakeCurrent(display_, pbuffer_, pbuffer_, context_) == EGL_TRUE;
+            }
+            // the client API is per thread in EGL, and the backend may drive the context from its own thread
+            bool bind_api() const {
+                return libs().api.eglBindAPI(desktop_ ? EGL_OPENGL_API : EGL_OPENGL_ES_API) == EGL_TRUE;
             }
             void release() override {
                 bound_ = nullptr;
@@ -456,6 +513,11 @@ namespace conduit::gles {
             }
             void* get_proc(const char* name) override {
                 libraries& l = libs();
+                if (desktop_) {
+                    if (void* p = reinterpret_cast<void*>(l.api.eglGetProcAddress(name)))
+                        return p;
+                    return l.gl ? find_symbol(l.gl, name) : nullptr;
+                }
                 if (void* p = find_symbol(l.gles, name))
                     return p;
                 return reinterpret_cast<void*>(l.api.eglGetProcAddress(name));
@@ -479,7 +541,10 @@ namespace conduit::gles {
 #else
                 constexpr EGLint alpha = 0;
 #endif
-                for (const EGLint renderable : {EGL_OPENGL_ES3_BIT, EGL_OPENGL_ES2_BIT}) {
+                const auto renderables = desktop_
+                                             ? std::initializer_list<EGLint>{EGL_OPENGL_BIT}
+                                             : std::initializer_list<EGLint>{EGL_OPENGL_ES3_BIT, EGL_OPENGL_ES2_BIT};
+                for (const EGLint renderable : renderables) {
                     for (const EGLint surface_types : {EGL_WINDOW_BIT | EGL_PBUFFER_BIT, EGL_WINDOW_BIT}) {
                         const EGLint attributes[] = {EGL_SURFACE_TYPE,
                                                      surface_types,
@@ -513,6 +578,7 @@ namespace conduit::gles {
             std::string extensions_;
             bool surfaceless_ = false;
             bool vsync_off_ = false;
+            bool desktop_ = false;
             egl_surface* bound_ = nullptr;
         };
 
@@ -528,7 +594,8 @@ namespace conduit::gles {
         bool egl_surface::bind() {
             if (context_.bound() == this)
                 return true;
-            if (libs().api.eglMakeCurrent(context_.display(), surface_, surface_, context_.context()) != EGL_TRUE)
+            if (!context_.bind_api() ||
+                libs().api.eglMakeCurrent(context_.display(), surface_, surface_, context_.context()) != EGL_TRUE)
                 return false;
             context_.set_bound(this);
             interval_ = -1;
@@ -660,19 +727,39 @@ namespace conduit::gles {
         }
     }
 
-    bool platform_available() {
+    bool platform_available(gl_flavor flavor) {
+        if (flavor == gl_flavor::desktop) {
+#if defined(_WIN32)
+            return wgl_available();
+#elif defined(__APPLE__) || defined(__ANDROID__)
+            return false;
+#else
+            return libs().loaded_desktop;
+#endif
+        }
         return libs().loaded;
     }
 
-    std::unique_ptr<gl_context> create_gl_context(bool debug, std::string& error) {
+    std::unique_ptr<gl_context> create_gl_context(gl_flavor flavor, bool debug, std::string& error) {
+        if (flavor == gl_flavor::desktop) {
+#if defined(_WIN32)
+            return create_wgl_context(debug, error);
+#elif defined(__APPLE__)
+            error = "desktop OpenGL is not supported on macOS (use Metal)";
+            return nullptr;
+#elif defined(__ANDROID__)
+            error = "desktop OpenGL is not available on Android";
+            return nullptr;
+#endif
+        }
         auto context = std::make_unique<egl_context>();
-        if (!context->init(debug, error))
+        if (!context->init(flavor == gl_flavor::desktop, debug, error))
             return nullptr;
         return context;
     }
 
-    bool probe_gl(gl_info& info, std::string& error) {
-        auto context = create_gl_context(false, error);
+    bool probe_gl(gl_flavor flavor, gl_info& info, std::string& error) {
+        auto context = create_gl_context(flavor, false, error);
         if (!context)
             return false;
         using get_string_fn = const GLubyte*(GL_APIENTRY*)(GLenum);
@@ -688,8 +775,9 @@ namespace conduit::gles {
         info.vendor = text(GL_VENDOR);
         info.renderer = text(GL_RENDERER);
         info.version = text(GL_VERSION);
-        if (!parse_gl_version(info.version, info.major, info.minor)) {
-            error = "not an OpenGL ES context: " + info.version;
+        if (!parse_gl_version(info.version, info.major, info.minor, flavor)) {
+            error = (flavor == gl_flavor::es ? "not an OpenGL ES context: " : "not a desktop OpenGL context: ") +
+                    info.version;
             return false;
         }
         return true;

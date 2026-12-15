@@ -104,6 +104,7 @@ namespace conduit::gles {
 
     device::device(const adapter_info& info, const device_options& options) : options_(options) {
         caps_.adapter = info;
+        flavor_ = info.api == api::opengl ? gl_flavor::desktop : gl_flavor::es;
         options_.frames_in_flight = std::clamp(options_.frames_in_flight, 1u, 4u);
     }
 
@@ -153,7 +154,7 @@ namespace conduit::gles {
 
     native_handles device::native() const {
         native_handles n;
-        n.api = api::gles;
+        n.api = get_api();
         return n;
     }
 
@@ -167,8 +168,12 @@ namespace conduit::gles {
             return s ? std::string(reinterpret_cast<const char*>(s)) : std::string();
         };
         const std::string version = text(GL_VERSION);
-        if (!parse_gl_version(version, features_.major, features_.minor) || features_.major < 3) {
-            error = "OpenGL ES 3.0 is the lowest this backend runs on, the driver reports " + version;
+        const bool desktop = flavor_ == gl_flavor::desktop;
+        if (!parse_gl_version(version, features_.major, features_.minor, flavor_) ||
+            (desktop ? features_.major * 10 + features_.minor < 41 : features_.major < 3)) {
+            error = (desktop ? "OpenGL 4.1 is the lowest the desktop backend runs on, the driver reports "
+                             : "OpenGL ES 3.0 is the lowest this backend runs on, the driver reports ") +
+                    version;
             return false;
         }
         GLint count = 0;
@@ -180,8 +185,29 @@ namespace conduit::gles {
                 extensions_ += ' ';
             }
         }
-        const uint32_t level = features_.major * 10 + features_.minor;
-        const auto ext = [&](const char* name) { return has_extension_name(extensions_, name); };
+        const uint32_t gl_level = features_.major * 10 + features_.minor;
+        // a desktop context runs the OpenGL ES code paths at the ES level it covers: 4.3 has everything ES 3.1 has
+        // (compute, indirect draws, storage buffers and images) and 4.5 everything ES 3.2 has
+        const uint32_t level = !desktop ? gl_level : gl_level >= 45 ? 32 : gl_level >= 43 ? 31 : 30;
+        // desktop GL has as core what OpenGL ES offers as extensions; treat those names as present
+        const auto ext = [&](const char* name) {
+            if (has_extension_name(extensions_, name))
+                return true;
+            if (!desktop)
+                return false;
+            const std::string_view n = name;
+            return n == "GL_EXT_color_buffer_float" || n == "GL_EXT_color_buffer_half_float" ||
+                   n == "GL_EXT_float_blend" || n == "GL_OES_texture_float_linear" || n == "GL_EXT_texture_norm16" ||
+                   n == "GL_EXT_texture_border_clamp" || n == "GL_OES_draw_elements_base_vertex" ||
+                   n == "GL_EXT_draw_buffers_indexed" || (n == "GL_EXT_multi_draw_indirect" && gl_level >= 43) ||
+                   (n == "GL_EXT_copy_image" && gl_level >= 43) ||
+                   (n == "GL_EXT_texture_compression_bptc" &&
+                    (gl_level >= 42 || has_extension_name(extensions_, "GL_ARB_texture_compression_bptc"))) ||
+                   (n == "GL_EXT_texture_filter_anisotropic" &&
+                    (gl_level >= 46 || has_extension_name(extensions_, "GL_ARB_texture_filter_anisotropic")));
+        };
+        features_.desktop = desktop;
+        features_.desktop_glsl = !desktop ? 0 : gl_level >= 46 ? 460 : gl_level >= 40 ? gl_level * 10 : 410;
         features_.glsl_version = std::clamp(level * 10, 300u, 320u);
 #ifdef __EMSCRIPTEN__
         constexpr bool web = true;
@@ -337,11 +363,14 @@ namespace conduit::gles {
     bool device::init(std::string& error) {
         thread_.start();
         const bool ok = thread_.call([&] {
-            context_ = create_gl_context(options_.validation, error);
+            context_ = create_gl_context(flavor_, options_.validation, error);
             if (!context_)
                 return false;
-            if (!gl_.load([this](const char* name) { return context_->get_proc(name); })) {
-                error = "the OpenGL ES driver lacks functions every OpenGL ES 3.0 implementation has";
+            if (!gl_.load([this](const char* name) { return context_->get_proc(name); },
+                          flavor_ == gl_flavor::desktop)) {
+                error = flavor_ == gl_flavor::desktop
+                            ? "the OpenGL driver lacks functions the backend needs (OpenGL 4.1 with texture storage)"
+                            : "the OpenGL ES driver lacks functions every OpenGL ES 3.0 implementation has";
                 return false;
             }
             if (!query_features(error))
@@ -357,6 +386,12 @@ namespace conduit::gles {
                 binary_cache_.decode(options_.pipeline_cache_data);
             options_.pipeline_cache_data = {};
 
+            if (features_.desktop) {
+                // OpenGL ES always converts to sRGB when writing an sRGB attachment and samples cube maps
+                // seamlessly; a desktop core profile does either only when asked
+                gl_.glEnable(0x8DB9 /* GL_FRAMEBUFFER_SRGB */);
+                gl_.glEnable(0x884F /* GL_TEXTURE_CUBE_MAP_SEAMLESS */);
+            }
             gl_.glGenVertexArrays(1, &vao_);
             gl_.glBindVertexArray(vao_);
             gl_.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);

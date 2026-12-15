@@ -209,7 +209,10 @@ namespace conduit::gles {
     // what the context turned out to support
     struct gl_features {
         uint32_t major = 3, minor = 0;
+        // the OpenGL ES level the context offers (300, 310 or 320); a desktop context maps to its equivalent
         uint32_t glsl_version = 300;
+        bool desktop = false;        // a desktop OpenGL core profile context
+        uint32_t desktop_glsl = 0;   // the desktop GLSL version shaders are written for (410 to 460)
         bool tessellation = false;   // ES 3.2 core only
         bool compute = false;        // ES 3.1
         bool indirect = false;       // ES 3.1
@@ -399,7 +402,7 @@ namespace conduit::gles {
 
         bool init(std::string& error);
 
-        api get_api() const override { return api::gles; }
+        api get_api() const override { return flavor_ == gl_flavor::desktop ? api::opengl : api::gles; }
         const device_caps& caps() const override { return caps_; }
         native_handles native() const override;
 
@@ -555,6 +558,7 @@ namespace conduit::gles {
         std::unique_ptr<gl_context> context_;
         gl_api gl_;
         gl_features features_;
+        gl_flavor flavor_ = gl_flavor::es;
         std::string extensions_;
         device_options options_;
         device_caps caps_;
@@ -677,5 +681,5 @@ namespace conduit::gles {
 
     bool translate_stage(const std::vector<uint32_t>& words, shader_stage stage, const std::string& entry,
                          uint32_t glsl_version, bool tessellated, const pipeline_layout& layout, translated_stage& out,
-                         std::string& error);
+                         std::string& error, uint32_t desktop_glsl = 0);
 }

@@ -246,15 +246,21 @@ namespace conduit::gles {
 #undef CONDUIT_GLES_DECLARE_OPTIONAL
 
 #ifndef __EMSCRIPTEN__
+        static void GL_APIENTRY skip_invalidate(GLenum, GLsizei, const GLenum*) {}
         // false when a function every OpenGL ES 3.0 implementation has is missing. optional entry points fall back to
         // their EXT and OES names; whether the extension is actually there is for the caller to check
-        bool load(const std::function<void*(const char*)>& get_proc) {
+        // A desktop core profile (4.1 and up) has every one of them under the same name, except that
+        // glInvalidateFramebuffer is 4.3: it is only a hint, so older contexts get a no-op.
+        bool load(const std::function<void*(const char*)>& get_proc, bool desktop = false) {
             bool ok = true;
-#define CONDUIT_GLES_LOAD_CORE(fn)                                                                                     \
-    fn = reinterpret_cast<decltype(&::fn)>(get_proc(#fn));                                                             \
-    ok = ok && (fn) != nullptr;
+#define CONDUIT_GLES_LOAD_CORE(fn) fn = reinterpret_cast<decltype(&::fn)>(get_proc(#fn));
             CONDUIT_GLES_CORE(CONDUIT_GLES_LOAD_CORE)
 #undef CONDUIT_GLES_LOAD_CORE
+            if (desktop && !glInvalidateFramebuffer)
+                glInvalidateFramebuffer = &skip_invalidate;
+#define CONDUIT_GLES_CHECK_CORE(fn) ok = ok && (fn) != nullptr;
+            CONDUIT_GLES_CORE(CONDUIT_GLES_CHECK_CORE)
+#undef CONDUIT_GLES_CHECK_CORE
             const auto find = [&](const char* base) -> void* {
                 if (void* p = get_proc(base))
                     return p;
@@ -271,7 +277,7 @@ namespace conduit::gles {
 #else
         // WebGL 2 core entry points are linked; the context provides optional
         // browser extension shims only when the extension was successfully enabled.
-        bool load(const std::function<void*(const char*)>& get_proc) {
+        bool load(const std::function<void*(const char*)>& get_proc, bool = false) {
 #define CONDUIT_GLES_LOAD_STATIC(fn) fn = &::fn;
             CONDUIT_GLES_CORE(CONDUIT_GLES_LOAD_STATIC)
 #undef CONDUIT_GLES_LOAD_STATIC

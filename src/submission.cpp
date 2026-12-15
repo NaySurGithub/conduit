@@ -463,7 +463,7 @@ namespace conduit {
         const auto backend = dev.get_api();
         const bool parallel = independent && jobs.size() >= 2 && !p.pool.empty() &&
                               (backend == api::vulkan || backend == api::d3d12 || backend == api::none ||
-                               (backend == api::gles && queue == queue_type::graphics));
+                               ((backend == api::gles || backend == api::opengl) && queue == queue_type::graphics));
         if (!parallel) {
             for (size_t i = 0; i < jobs.size(); ++i)
                 p.record_one(i);

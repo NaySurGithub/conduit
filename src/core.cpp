@@ -6,7 +6,7 @@
 namespace conduit {
     conduit::api api_from_id(std::string_view id) {
         for (conduit::api api : {conduit::api::vulkan, conduit::api::d3d12, conduit::api::d3d11, conduit::api::metal,
-                                 conduit::api::webgpu, conduit::api::gles})
+                                 conduit::api::webgpu, conduit::api::gles, conduit::api::opengl})
             if (id == api_id(api))
                 return api;
         if (id == "dx12" || id == "directx12")
@@ -19,6 +19,8 @@ namespace conduit {
             return conduit::api::metal;
         if (id == "opengles" || id == "es" || id == "webgl" || id == "webgl2")
             return conduit::api::gles;
+        if (id == "gl" || id == "desktopgl" || id == "opengl_core")
+            return conduit::api::opengl;
         return conduit::api::none;
     }
 
@@ -105,6 +107,10 @@ namespace conduit {
 #if CONDUIT_HAS_GLES
         case conduit::api::gles:
             return true;
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__APPLE__)
+        case conduit::api::opengl:
+            return true;
+#endif
 #endif
         case conduit::api::none:
             return true;
@@ -116,7 +122,7 @@ namespace conduit {
     std::vector<conduit::api> compiled_apis() {
         std::vector<conduit::api> out;
         for (conduit::api api : {conduit::api::vulkan, conduit::api::d3d12, conduit::api::d3d11, conduit::api::metal,
-                                 conduit::api::webgpu, conduit::api::gles})
+                                 conduit::api::webgpu, conduit::api::gles, conduit::api::opengl})
             if (api_compiled_in(api))
                 out.push_back(api);
         return out;
@@ -149,6 +155,10 @@ namespace conduit {
 #if CONDUIT_HAS_GLES
         case conduit::api::gles:
             return backends::create_gles_instance(options);
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(__APPLE__)
+        case conduit::api::opengl:
+            return backends::create_opengl_instance(options);
+#endif
 #endif
         default:
             return nullptr;

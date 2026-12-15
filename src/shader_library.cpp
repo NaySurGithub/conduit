@@ -171,6 +171,7 @@ namespace conduit {
             return shader_target::wgsl;
         // OpenGL ES translates the SPIR-V itself when it builds a pipeline
         case conduit::api::gles:
+        case conduit::api::opengl:
             return shader_target::spirv;
         default:
             return shader_target::spirv;
