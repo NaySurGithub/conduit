@@ -376,6 +376,12 @@ namespace conduit::d3d12 {
         uint32_t vertex_dirty_ = 0;
         bool have_index_ = false;
         D3D12_INDEX_BUFFER_VIEW index_view_{};
+        // Handles and offsets of the last vertex / index bindings, for the redundant-binding fast path.
+        std::array<buffer_handle, max_vertex_streams> vhandles_{};
+        std::array<uint64_t, max_vertex_streams> vhandle_offsets_{}, vepochs_{};
+        buffer_handle ihandle_{};
+        uint64_t ihandle_offset_ = 0, iepoch_ = 0;
+        index_type ihandle_type_ = index_type::u16;
         D3D12_PRIMITIVE_TOPOLOGY topology_ = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
         std::array<format, max_color_targets> color_formats_{};
         uint32_t color_count_ = 0;
@@ -527,6 +533,9 @@ namespace conduit::d3d12 {
         device_counters counters_;
         std::atomic<int64_t> buffer_bytes_{0}, texture_bytes_{0};
         std::atomic<int32_t> live_buffers_{0}, live_textures_{0}, live_pipelines_{0}, live_groups_{0};
+        // Bumped whenever a buffer is destroyed: a command list may skip re-validating a buffer
+        // binding identical to its last one only while no buffer was destroyed since.
+        std::atomic<uint64_t> buffer_epoch_{0};
 
         cpu_descriptor_pool rtv_pool_, dsv_pool_, srv_pool_, buffer_view_pool_;
         range_heap resource_heap_, sampler_heap_;

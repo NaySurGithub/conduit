@@ -302,6 +302,12 @@ namespace conduit::vk {
         std::array<VkBuffer, max_vertex_streams> vbuffers_{};
         std::array<VkDeviceSize, max_vertex_streams> voffsets_{};
         VkBuffer ibuffer_ = VK_NULL_HANDLE;
+        // Handles of the last vertex / index bindings, for the redundant-binding fast path.
+        std::array<buffer_handle, max_vertex_streams> vhandles_{};
+        buffer_handle ihandle_{};
+        index_type ihandle_type_ = index_type::u16;
+        std::array<uint64_t, max_vertex_streams> vepochs_{};
+        uint64_t iepoch_ = 0;
         VkDeviceSize ioffset_ = 0;
         uint64_t index_bytes_ = 0;
         VkIndexType itype_ = VK_INDEX_TYPE_UINT32;
@@ -458,6 +464,9 @@ namespace conduit::vk {
         device_counters counters_;
         std::atomic<int64_t> buffer_bytes_{0}, texture_bytes_{0};
         std::atomic<int32_t> live_buffers_{0}, live_textures_{0}, live_pipelines_{0}, live_groups_{0};
+        // Bumped whenever a buffer is destroyed: a command list may skip re-validating a buffer
+        // binding identical to its last one only while no buffer was destroyed since.
+        std::atomic<uint64_t> buffer_epoch_{0};
 
         friend class cmd_list;
         friend class swapchain;

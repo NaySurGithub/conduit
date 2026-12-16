@@ -403,6 +403,21 @@ static void test_apple_silicon() {
     CHECK(choose_profile(machine({mvk, m4}), {}, {}, mac).api == api::metal);
 }
 
+static void render_profile_test_balance() {
+    system_info few;
+    few.os = os_kind::windows;
+    few.logical_cores = few.performance_cores = 4;
+    system_info many = few;
+    many.logical_cores = many.performance_cores = 16;
+    candidate gpu = make(api::d3d12, 0, "NVIDIA GeForce RTX 4090", vendor_id::nvidia, adapter_type::discrete, 0, 24);
+    with_caps(gpu);
+    const render_profile strong_gpu = choose_profile(machine({gpu}), {}, {}, few);
+    const render_profile strong_cpu = choose_profile(machine({gpu}), {}, {}, many);
+    CHECK(strong_gpu.work_balance > strong_cpu.work_balance);
+    CHECK(strong_gpu.gpu_culling_min_draws < strong_cpu.gpu_culling_min_draws);
+    CHECK(strong_gpu.find("cpu/gpu balance") != nullptr);
+}
+
 static void test_tuner() {
     render_profile p;
     p.record_threads = 2;
@@ -453,6 +468,21 @@ static void test_tuner() {
         t.update({22.0f, 8.0f});
     CHECK(t.state() == bottleneck::cpu);
     CHECK(t.record_threads() > 2 && t.record_threads() <= 6);
+
+    // cpu bound with every recording thread in use: culling moves to the gpu, a halving per change
+    const uint32_t before = 1024; // where the profile left it (the default)
+    for (int i = 0; i < 4000; i++)
+        t.update({22.0f, 8.0f});
+    CHECK(t.record_threads() == 6);
+    CHECK(t.gpu_culling_min_draws() < before && t.gpu_culling_min_draws() >= 64);
+
+    // gpu bound again: the tuner first hands culling back (never past the profile's choice), then scales
+    for (int i = 0; i < 20000; i++)
+        t.update({6.0f, 26.0f});
+    CHECK(t.gpu_culling_min_draws() == before);
+
+    // the profile leans culling toward the stronger side
+    { render_profile_test_balance(); }
 
     // the scale stays where the application pinned it
     tuner_options fixed = o;

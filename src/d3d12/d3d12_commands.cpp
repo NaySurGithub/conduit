@@ -110,6 +110,8 @@ namespace conduit::d3d12 {
         vertex_dirty_ = 0;
         vbuffers_ = {};
         index_view_ = {};
+        vhandles_ = {};
+        ihandle_ = {};
         topology_ = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
         // a reset native list has no viewport or scissor: the redundancy checks must not skip the first set
         have_viewport_ = have_scissor_ = false;
@@ -688,6 +690,12 @@ namespace conduit::d3d12 {
     }
 
     void cmd_list::set_vertex_buffer(uint32_t slot, buffer_handle buffer, uint64_t offset) {
+        // Re-binding what is bound (the common case across draws): no lookup or validation when no
+        // buffer was destroyed since the binding was checked.
+        if (!device_.use_validator_ && slot < max_vertex_streams && buffer && (vertex_mask_ & (1u << slot)) &&
+            vhandles_[slot] == buffer && vhandle_offsets_[slot] == offset &&
+            vepochs_[slot] == device_.buffer_epoch_.load(std::memory_order_relaxed))
+            return;
         buffer_rec* b = device_.buffers_.get(buffer);
         if (!b || slot >= max_vertex_streams ||
             !detail::valid_native_buffer_view(b->desc, offset, buffer_usage::vertex, 1)) {
@@ -698,6 +706,9 @@ namespace conduit::d3d12 {
             device_.validator_.expect_buffer(buffer, state::vertex_buffer, "SetVertexBuffer");
         const D3D12_GPU_VIRTUAL_ADDRESS location = b->address + offset;
         const UINT size = static_cast<UINT>(b->desc.size - offset);
+        vhandles_[slot] = buffer;
+        vhandle_offsets_[slot] = offset;
+        vepochs_[slot] = device_.buffer_epoch_.load(std::memory_order_relaxed);
         if ((vertex_mask_ & (1u << slot)) && vbuffers_[slot].BufferLocation == location &&
             vbuffers_[slot].SizeInBytes == size)
             return;
@@ -708,6 +719,10 @@ namespace conduit::d3d12 {
     }
 
     void cmd_list::set_index_buffer(buffer_handle buffer, index_type type, uint64_t offset) {
+        if (have_index_ && !invalid_ && !device_.use_validator_ && buffer && ihandle_ == buffer &&
+            ihandle_offset_ == offset && ihandle_type_ == type &&
+            iepoch_ == device_.buffer_epoch_.load(std::memory_order_relaxed))
+            return;
         buffer_rec* b = device_.buffers_.get(buffer);
         if (!b || !detail::valid_native_buffer_view(b->desc, offset, buffer_usage::index,
                                                     type == index_type::u16 ? 2u : 4u)) {
@@ -717,6 +732,10 @@ namespace conduit::d3d12 {
         }
         if (device_.use_validator_)
             device_.validator_.expect_buffer(buffer, state::index_buffer, "SetIndexBuffer");
+        ihandle_ = buffer;
+        ihandle_offset_ = offset;
+        ihandle_type_ = type;
+        iepoch_ = device_.buffer_epoch_.load(std::memory_order_relaxed);
         const D3D12_INDEX_BUFFER_VIEW next = {b->address + offset, static_cast<UINT>(b->desc.size - offset),
                                               type == index_type::u16 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT};
         if (have_index_ && !invalid_ && next.BufferLocation == index_view_.BufferLocation &&

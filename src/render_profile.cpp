@@ -545,6 +545,30 @@ namespace conduit {
         // gpu-driven rendering: culling in compute pays for its pass once there are enough draws to cull
         const bool can_gpu_drive = have_caps && (f.gpu_driven || (f.multi_draw_indirect && f.draw_indirect_count));
         p.gpu_culling_min_draws = constrained ? 4096 : 1024;
+        // the same frame is cheapest when the stronger side does the work that could go either way: a fast gpu
+        // with few cores culls in compute from fewer draws on, a modest gpu beside many cores keeps more on the cpu
+        {
+            const int gpu_strength = static_cast<int>(p.tier); // minimal 0 to ultra 4
+            const uint32_t cores = system.performance_cores ? system.performance_cores : system.logical_cores;
+            const int cpu_strength = cores == 0    ? 2
+                                     : cores <= 4  ? 0
+                                     : cores <= 6  ? 1
+                                     : cores <= 10 ? 2
+                                     : cores <= 14 ? 3
+                                                   : 4;
+            p.work_balance = std::clamp(gpu_strength - cpu_strength, -3, 3);
+            const int shift = p.work_balance;
+            uint64_t threshold = p.gpu_culling_min_draws;
+            threshold = shift > 0 ? threshold >> shift : threshold << -shift;
+            p.gpu_culling_min_draws = static_cast<uint32_t>(std::clamp<uint64_t>(threshold, 128, 16384));
+            p.decisions.push_back({"cpu/gpu balance", render_profile::verdict::enabled,
+                                   (p.work_balance > 0   ? "leans on the gpu"
+                                    : p.work_balance < 0 ? "leans on the cpu"
+                                                         : "even") +
+                                       std::string(": gpu tier ") + tier_name(p.tier) + " against " +
+                                       (cores ? std::to_string(cores) + " fast cores" : std::string("an unknown cpu")) +
+                                       ", gpu culling from " + std::to_string(p.gpu_culling_min_draws) + " draws"});
+        }
         if (!have_caps) {
             p.gpu_culling = p.tier >= tier::medium;
             p.decisions.push_back({"gpu culling",
@@ -882,7 +906,9 @@ namespace conduit {
     }
 
     adaptive_tuner::adaptive_tuner(const render_profile& profile, const tuner_options& options)
-        : options_(options), render_scale_(profile.render_scale), record_threads_(profile.record_threads) {
+        : options_(options), render_scale_(profile.render_scale), record_threads_(profile.record_threads),
+          gpu_culling_min_draws_(profile.gpu_culling_min_draws ? profile.gpu_culling_min_draws : 1024),
+          profile_culling_(gpu_culling_min_draws_) {
         options_.max_record_threads = (std::max)(options_.max_record_threads, profile.record_threads);
         options_.min_render_scale = std::clamp(options_.min_render_scale, 0.25f, 1.0f);
     }
@@ -922,16 +948,28 @@ namespace conduit {
 
         const float scale = render_scale_;
         const uint32_t threads = record_threads_;
+        const uint32_t culling = gpu_culling_min_draws_;
         const float headroom = options_.target_ms * (1.0f - 2.0f * options_.margin);
-        if (now == bottleneck::gpu && options_.allow_render_scale)
-            render_scale_ = (std::max)(options_.min_render_scale, render_scale_ - options_.scale_step);
-        else if (now != bottleneck::gpu && options_.allow_render_scale && gpu_ > 0.0f && gpu_ < headroom)
+        constexpr uint32_t min_culling = 64;
+        if (now == bottleneck::gpu) {
+            // give back culling the tuner moved to the gpu, while the cpu has room, before giving up resolution
+            if (cpu_ < headroom && gpu_culling_min_draws_ < profile_culling_)
+                gpu_culling_min_draws_ = (std::min)(profile_culling_, gpu_culling_min_draws_ * 2);
+            else if (options_.allow_render_scale)
+                render_scale_ = (std::max)(options_.min_render_scale, render_scale_ - options_.scale_step);
+        } else if (options_.allow_render_scale && gpu_ > 0.0f && gpu_ < headroom) {
             render_scale_ = (std::min)(1.0f, render_scale_ + options_.scale_step);
-        if (now == bottleneck::cpu)
-            record_threads_ = (std::min)(options_.max_record_threads, record_threads_ + 1);
-        else if (cpu_ < headroom * 0.5f && record_threads_ > 1)
+        }
+        if (now == bottleneck::cpu) {
+            // more lists first; once they are all in use, hand culling to the gpu if it has room
+            if (record_threads_ < options_.max_record_threads)
+                record_threads_++;
+            else if ((gpu_ <= 0.0f || gpu_ < headroom) && gpu_culling_min_draws_ > min_culling)
+                gpu_culling_min_draws_ = (std::max)(min_culling, gpu_culling_min_draws_ / 2);
+        } else if (cpu_ < headroom * 0.5f && record_threads_ > 1) {
             record_threads_--;
-        if (scale == render_scale_ && threads == record_threads_)
+        }
+        if (scale == render_scale_ && threads == record_threads_ && culling == gpu_culling_min_draws_)
             return false;
         cooldown_ = options_.cooldown_frames;
         return true;

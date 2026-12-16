@@ -63,6 +63,8 @@ namespace conduit::vk {
         vbuffers_.fill(VK_NULL_HANDLE);
         voffsets_.fill(0);
         ibuffer_ = VK_NULL_HANDLE;
+        vhandles_.fill(buffer_handle{});
+        ihandle_ = {};
         stencil_ref_ = 0;
         have_stencil_ref_ = false;
         open_labels_ = 0;
@@ -681,6 +683,12 @@ namespace conduit::vk {
     }
 
     void cmd_list::set_vertex_buffer(uint32_t slot, buffer_handle buffer, uint64_t offset) {
+        // Re-binding what is bound (the common case across draws): no lookup or validation when no
+        // buffer was destroyed since the binding was checked.
+        if (!invalid_ && !device_.use_validator_ && slot < max_vertex_streams && buffer && vhandles_[slot] == buffer &&
+            voffsets_[slot] == offset && (vertex_mask_ & (1u << slot)) &&
+            vepochs_[slot] == device_.buffer_epoch_.load(std::memory_order_relaxed))
+            return;
         buffer_rec* b = device_.buffers_.get(buffer);
         if (!b || slot >= max_vertex_streams ||
             !detail::valid_buffer_binding(b->desc, offset, buffer_usage::vertex, 1)) {
@@ -689,6 +697,8 @@ namespace conduit::vk {
         }
         if (device_.use_validator_)
             device_.validator_.expect_buffer(buffer, state::vertex_buffer, "SetVertexBuffer");
+        vhandles_[slot] = buffer;
+        vepochs_[slot] = device_.buffer_epoch_.load(std::memory_order_relaxed);
         if (!invalid_ && vbuffers_[slot] == b->buffer && voffsets_[slot] == offset)
             return;
         vbuffers_[slot] = b->buffer;
@@ -698,6 +708,9 @@ namespace conduit::vk {
     }
 
     void cmd_list::set_index_buffer(buffer_handle buffer, index_type type, uint64_t offset) {
+        if (have_index_ && !invalid_ && !device_.use_validator_ && buffer && ihandle_ == buffer && ioffset_ == offset &&
+            ihandle_type_ == type && iepoch_ == device_.buffer_epoch_.load(std::memory_order_relaxed))
+            return;
         buffer_rec* b = device_.buffers_.get(buffer);
         const uint32_t element_size = type == index_type::u16 ? 2u : 4u;
         if (!b || !detail::valid_buffer_binding(b->desc, offset, buffer_usage::index, element_size)) {
@@ -709,6 +722,9 @@ namespace conduit::vk {
         if (device_.use_validator_)
             device_.validator_.expect_buffer(buffer, state::index_buffer, "SetIndexBuffer");
         const VkIndexType kind = type == index_type::u16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
+        ihandle_ = buffer;
+        ihandle_type_ = type;
+        iepoch_ = device_.buffer_epoch_.load(std::memory_order_relaxed);
         if (have_index_ && !invalid_ && ibuffer_ == b->buffer && ioffset_ == offset && itype_ == kind)
             return;
         ibuffer_ = b->buffer;

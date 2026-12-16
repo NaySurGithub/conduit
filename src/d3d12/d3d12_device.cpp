@@ -1336,6 +1336,7 @@ namespace conduit::d3d12 {
         buffer_rec rec;
         if (!buffers_.free(h, &rec))
             return;
+        buffer_epoch_.fetch_add(1, std::memory_order_relaxed);
         buffer_bytes_ -= static_cast<int64_t>(rec.desc.size);
         live_buffers_--;
         if (use_validator_)

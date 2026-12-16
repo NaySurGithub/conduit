@@ -133,6 +133,9 @@ namespace conduit {
         uint32_t min_draws_per_list = 512; // below this a second list costs more than it saves
         uint32_t pipeline_threads = 1;
         uint32_t gpu_culling_min_draws = 0; // cull on the cpu below this many draws
+        // where per-frame work should lean: below zero the cpu is the stronger side and keeps culling and
+        // sorting, above zero the gpu is and takes them over. it moves gpu_culling_min_draws and the tuner's choices
+        int work_balance = 0;
         uint64_t upload_ring_bytes = 16ull << 20;
         uint64_t memory_budget_bytes = 0; // what textures and buffers should stay under; zero when unknown
 
@@ -205,6 +208,9 @@ namespace conduit {
         bottleneck state() const { return state_; }
         float render_scale() const { return render_scale_; }
         uint32_t record_threads() const { return record_threads_; }
+        // draws below this are culled on the cpu: the tuner lowers it to take work off a busy cpu (gpu culling
+        // also occludes, so it never pushes culling to the cpu beyond what the profile chose)
+        uint32_t gpu_culling_min_draws() const { return gpu_culling_min_draws_; }
         float cpu_ms() const { return cpu_; }
         float gpu_ms() const { return gpu_; }
 
@@ -216,6 +222,8 @@ namespace conduit {
         bottleneck pending_ = bottleneck::unknown;
         float render_scale_ = 1.0f;
         uint32_t record_threads_ = 1;
+        uint32_t gpu_culling_min_draws_ = 1024;
+        uint32_t profile_culling_ = 1024; // where the profile put it: the tuner only hands work back down to this
         float cpu_ = 0, gpu_ = 0;
         uint32_t pending_frames_ = 0;
         uint32_t cooldown_ = 0;
