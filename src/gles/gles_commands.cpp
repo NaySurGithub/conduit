@@ -184,6 +184,7 @@ namespace conduit::gles {
     // ---------------------------------------------------------------- recording
 
     void cmd_list::begin(queue_type queue) {
+        recorded_.reset();
         queue_ = queue;
         last_op_ = UINT16_MAX;
         recording_pass_ = false;
@@ -261,21 +262,27 @@ namespace conduit::gles {
     }
 
     void cmd_list::begin_rendering(const rendering_desc& desc) {
+        recorded_.reset();
         recording_pass_ = true;
         emit(op_begin_rendering, p_begin{desc});
     }
 
     void cmd_list::end_rendering() {
         recording_pass_ = false;
+        recorded_.reset();
         emit_op(op_end_rendering);
     }
 
     void cmd_list::set_pipeline(pipeline_handle pipeline) {
+        if (!recorded_.pipeline(pipeline))
+            return;
         counters_.pipeline_binds++;
         emit(op_set_pipeline, p_pipeline{pipeline});
     }
 
     void cmd_list::set_bind_group(uint32_t set, bind_group_handle group, std::span<const uint32_t> dynamic_offsets) {
+        if (!recorded_.group(set, group, dynamic_offsets))
+            return;
         counters_.group_binds++;
         emit(op_set_bind_group, p_group{set, group, static_cast<uint32_t>(dynamic_offsets.size())},
              dynamic_offsets.data(), dynamic_offsets.size_bytes());
@@ -290,14 +297,20 @@ namespace conduit::gles {
     }
 
     void cmd_list::set_scissor(const rect& r) {
+        if (!recorded_.scissor(r))
+            return;
         emit(op_scissor, r);
     }
 
     void cmd_list::set_vertex_buffer(uint32_t slot, buffer_handle buffer, uint64_t offset) {
+        if (!recorded_.vertex(slot, buffer, offset))
+            return;
         emit(op_vertex_buffer, p_vertex{slot, buffer, offset});
     }
 
     void cmd_list::set_index_buffer(buffer_handle buffer, index_type type, uint64_t offset) {
+        if (!recorded_.index(buffer, type, offset))
+            return;
         emit(op_index_buffer, p_index{buffer, type, offset});
     }
 
@@ -375,6 +388,7 @@ namespace conduit::gles {
     }
 
     void cmd_list::invalidate_bound_state() {
+        recorded_.reset();
         emit_op(op_invalidate);
     }
 

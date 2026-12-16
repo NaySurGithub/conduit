@@ -1845,6 +1845,7 @@ namespace conduit::vk {
             return;
         bind_group_rec rec;
         bind_groups_.free(h, &rec);
+        group_epoch_.fetch_add(1, std::memory_order_relaxed);
         live_groups_--;
         retire([this, rec] {
             std::lock_guard lock(descriptor_mutex_);
@@ -2522,6 +2523,8 @@ namespace conduit::vk {
                 for (bind_group_handle g : fd.groups)
                     if (bind_groups_.free(g))
                         live_groups_--;
+                if (!fd.groups.empty())
+                    group_epoch_.fetch_add(1, std::memory_order_relaxed);
                 fd.groups.clear();
             }
         }

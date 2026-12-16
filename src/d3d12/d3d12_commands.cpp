@@ -635,14 +635,30 @@ namespace conduit::d3d12 {
     }
 
     void cmd_list::set_bind_group(uint32_t set, bind_group_handle group, std::span<const uint32_t> offsets) {
+        // The descriptor table/set is immutable. A repeat bind normally changes only the
+        // dynamic offsets. Invalidations keep their dirty bits and still force native rebinding.
+        const auto epoch = device_.group_epoch_.load(std::memory_order_relaxed);
+        if (set < max_bind_groups && group && groups_[set] == group && !device_.use_validator_ &&
+            group_epochs_[set] == epoch && offsets.size() == dynamic_counts_[set]) {
+            auto& cached = dynamic_offsets_[set];
+            if (!std::equal(offsets.begin(), offsets.end(), cached.begin())) {
+                std::copy(offsets.begin(), offsets.end(), cached.begin());
+                dirty_sets_ |= 1u << set;
+                counters_.group_binds++;
+            }
+            return;
+        }
         bind_group_rec* g = device_.bind_groups_.get(group);
         if (!g || set >= max_bind_groups) {
             fail("SetBindGroup: unknown group or set index");
             return;
         }
-        if (offsets.size() != g->dynamic_count)
+        if (offsets.size() != g->dynamic_count || offsets.size() > max_dynamic_offsets) {
             fail("SetBindGroup: expected " + std::to_string(g->dynamic_count) + " dynamic offsets, got " +
                  std::to_string(offsets.size()));
+            return;
+        }
+        group_epochs_[set] = epoch;
         if (device_.use_validator_)
             validated_groups_[set].validate(group, device_.validator_,
                                             [&] { return device_.validator_.expect_all(g->bound, "SetBindGroup"); });

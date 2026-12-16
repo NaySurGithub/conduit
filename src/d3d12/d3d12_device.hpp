@@ -341,6 +341,7 @@ namespace conduit::d3d12 {
         std::array<bind_group_handle, max_bind_groups> groups_{};
         std::array<std::array<uint32_t, max_dynamic_offsets>, max_bind_groups> dynamic_offsets_{};
         std::array<uint32_t, max_bind_groups> dynamic_counts_{};
+        std::array<uint64_t, max_bind_groups> group_epochs_{};
         std::array<detail::validation_stamp<bind_group_handle>, max_bind_groups> validated_groups_{};
         // dirty_sets_: root arguments to send again; table_dirty_: of those, the ones whose descriptor tables
         // changed too (a new group or root signature). a draw that only moves a dynamic offset sends just its CBV
@@ -536,6 +537,7 @@ namespace conduit::d3d12 {
         // Bumped whenever a buffer is destroyed: a command list may skip re-validating a buffer
         // binding identical to its last one only while no buffer was destroyed since.
         std::atomic<uint64_t> buffer_epoch_{0};
+        std::atomic<uint64_t> group_epoch_{0};
 
         cpu_descriptor_pool rtv_pool_, dsv_pool_, srv_pool_, buffer_view_pool_;
         range_heap resource_heap_, sampler_heap_;

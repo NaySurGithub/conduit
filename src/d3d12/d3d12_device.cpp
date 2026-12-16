@@ -1383,6 +1383,7 @@ namespace conduit::d3d12 {
             return;
         bind_group_rec rec;
         bind_groups_.free(h, &rec);
+        group_epoch_.fetch_add(1, std::memory_order_relaxed);
         live_groups_--;
         // only what the release needs: small enough for std::function to keep inline on msvc and libc++
         retire([this, offset = rec.table_offset, count = rec.table_count, samplers = rec.sampler_table] {
@@ -1594,6 +1595,8 @@ namespace conduit::d3d12 {
                 release_sampler_table(rec.sampler_table);
             }
         }
+        if (!groups.empty())
+            group_epoch_.fetch_add(1, std::memory_order_relaxed);
         groups.clear();
         {
             std::lock_guard lock(frame_group_mutex_);

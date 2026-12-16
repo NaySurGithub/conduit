@@ -276,6 +276,7 @@ namespace conduit::vk {
         std::array<bind_group_handle, max_bind_groups> groups_{};
         std::array<std::array<uint32_t, max_dynamic_offsets>, max_bind_groups> dynamic_offsets_{};
         std::array<uint32_t, max_bind_groups> dynamic_counts_{};
+        std::array<uint64_t, max_bind_groups> group_epochs_{};
         std::array<detail::validation_stamp<bind_group_handle>, max_bind_groups> validated_groups_{};
         // the native set behind each bound group and which sets the bound layout uses, taken when they are
         // bound so a draw never looks a group or layout up again
@@ -467,6 +468,7 @@ namespace conduit::vk {
         // Bumped whenever a buffer is destroyed: a command list may skip re-validating a buffer
         // binding identical to its last one only while no buffer was destroyed since.
         std::atomic<uint64_t> buffer_epoch_{0};
+        std::atomic<uint64_t> group_epoch_{0};
 
         friend class cmd_list;
         friend class swapchain;

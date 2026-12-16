@@ -8,6 +8,7 @@
 #include "common/util.hpp"
 #include "common/upload_pages.hpp"
 #include "gles/gles_gl.hpp"
+#include "gles/recorded_state.hpp"
 #include "gles/gl_thread.hpp"
 #include "gles/gles_platform.hpp"
 
@@ -312,6 +313,7 @@ namespace conduit::gles {
         device& device_;
         queue_type queue_;
         detail::command_bytes stream_;
+        recorded_state recorded_;
         uint16_t last_op_ = UINT16_MAX;
         bool recording_pass_ = false;
         list_counters counters_;
