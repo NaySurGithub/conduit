@@ -493,7 +493,19 @@ static void test_tuner() {
     CHECK(pinned.render_scale() == 1.0f && pinned.state() == bottleneck::gpu);
 }
 
+static void test_desktop_gl_selection() {
+    const auto gl = make(api::opengl, 0, "Desktop GL", vendor_id::intel, adapter_type::integrated, 0, 8);
+    const auto dx = make(api::d3d12, 0, "Discrete", vendor_id::amd, adapter_type::discrete, 8);
+    user_choice selected;
+    selected.api = api_from_id("opengl");
+    CHECK(selected.api == api::opengl);
+    CHECK(choose_profile(machine({dx, gl}), selected, {}, true, false).api == api::opengl);
+    CHECK(choose_profile(machine({dx}), selected, {}, true, false).api == api::d3d12);
+    CHECK(choose_profile(machine({gl}), selected, {}, false, false).api == api::opengl);
+}
+
 int main() {
+    test_desktop_gl_selection();
     test_desktop_nvidia();
     test_amd_prefers_vulkan_on_windows();
     test_nvidia_keeps_d3d12();
