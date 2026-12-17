@@ -176,6 +176,9 @@ namespace conduit::gles {
                     version;
             return false;
         }
+        // The active context may differ from the temporary enumeration context.
+        caps_.adapter.api_version = (features_.major << 22) | (features_.minor << 12);
+        caps_.adapter.driver_name = version;
         GLint count = 0;
         gl_.glGetIntegerv(GL_NUM_EXTENSIONS, &count);
         for (GLint i = 0; i < count; i++) {

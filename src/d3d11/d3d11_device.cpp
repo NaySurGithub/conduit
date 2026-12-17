@@ -152,6 +152,7 @@ namespace conduit::d3d11 {
 
         device_features& f = caps_.features;
         f.sampler_anisotropy = true;
+        caps_.adapter.api_version = static_cast<uint32_t>(device_->GetFeatureLevel());
         f.geometry_shaders = device_->GetFeatureLevel() >= D3D_FEATURE_LEVEL_10_0;
         f.texture_compression_bc = true;
         f.depth_clip_control = true;

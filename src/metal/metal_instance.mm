@@ -171,6 +171,8 @@ namespace conduit::metal {
                             a.api_version = static_cast<uint32_t>(fam);
                             break;
                         }
+                    if (!a.api_version && [d supportsFamily:MTLGPUFamilyMac2])
+                        a.api_version = static_cast<uint32_t>(MTLGPUFamilyMac2);
                     if (![d supportsFamily:MTLGPUFamilyApple3] && ![d supportsFamily:MTLGPUFamilyMac2]) {
                         a.usable = false;
                         a.unusable_reason = "needs an Apple3 or Mac2 class gpu";

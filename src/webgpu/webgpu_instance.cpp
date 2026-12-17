@@ -9,7 +9,11 @@
 EM_JS(int, conduit_webgpu_available, (),
       { return Module['preinitializedWebGPUDevice'] && !Module['perlinWebGpuLost'] ? 1 : 0; });
 EM_JS(int, conduit_webgpu_canvas_format, (),
-      { return navigator.gpu.getPreferredCanvasFormat() == = 'bgra8unorm' ? 1 : 0; });
+      { return navigator.gpu.getPreferredCanvasFormat() == 'bgra8unorm' ? 1 : 0; });
+EM_JS(int, conduit_webgpu_core, (), {
+    var d = Module['preinitializedWebGPUDevice'];
+    return d && d.features.has('core-features-and-limits') ? 1 : 0;
+});
 EM_JS(void, conduit_webgpu_mark_used, (), { Module['perlinWebGpuUsed'] = true; });
 EM_JS(void, conduit_webgpu_adapter_name, (char* dest, int capacity),
       { stringToUTF8((Module['perlinWebGpuInfo'] || {}).name || 'Browser WebGPU', dest, capacity); });
@@ -361,6 +365,7 @@ namespace conduit::webgpu {
                 char name[256]{};
                 conduit_webgpu_adapter_name(name, sizeof(name));
                 info.name = name;
+                info.api_version = static_cast<uint32_t>(conduit_webgpu_core());
                 info.vendor_id = static_cast<uint32_t>(conduit_webgpu_vendor());
                 infos_.push_back(info);
                 return true;
@@ -388,6 +393,8 @@ namespace conduit::webgpu {
                     adapter_info info;
                     info.api = api::webgpu;
                     info.index = static_cast<uint32_t>(infos_.size());
+                    // Native WebGPU exposes the implementation version.
+                    info.api_version = wgpuGetVersion();
                     info.name = str(ai.device);
                     if (info.name.empty())
                         info.name = str(ai.description);
