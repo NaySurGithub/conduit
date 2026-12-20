@@ -389,6 +389,7 @@ namespace conduit::vk {
 
         std::optional<bool> next_frame_ready() override;
         void begin_frame() override;
+        bool lost() const override {return lost_.load(std::memory_order_relaxed); }
         void end_frame() override;
         uint64_t frame_number() const override { return frame_; }
         uint32_t frame_slot() const override { return slot_; }
