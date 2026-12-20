@@ -3,6 +3,9 @@
 
 #import <CoreGraphics/CoreGraphics.h>
 #include <cstdio>
+#if TARGET_OS_OSX
+#include "metal/metal_mailbox.hpp"
+#endif
 
 namespace conduit::metal {
     namespace {
@@ -13,6 +16,9 @@ namespace conduit::metal {
                   hdr_(desc.hdr) {}
 
             ~swapchain_impl() override {
+#if TARGET_OS_OSX
+                mailbox_.reset();
+#endif
                 device_.wait_idle();
                 drawable_ = nil;
                 if (handle_)
@@ -59,26 +65,46 @@ namespace conduit::metal {
                 if (!width_ || !height_ || !handle_)
                     return false;
                 const autorelease_scope pool;
-                drawable_ = [layer_ nextDrawable];
-                if (!drawable_)
-                    return false;
-                device_.set_surface_texture(handle_, drawable_.texture);
+                id<MTLTexture> texture = nil;
+#if TARGET_OS_OSX
+                if (use_mailbox())
+                    texture = mailbox_.acquire(layer_, width_, height_, drawable_, desc_.on_presented);
+#endif
+                if (!texture) {
+                    drawable_ = [layer_ nextDrawable];
+                    if (!drawable_)
+                        return false;
+                    texture = drawable_.texture;
+                }
+                device_.set_surface_texture(handle_, texture);
                 out.texture = handle_;
                 out.index = counter_++ % image_count();
                 return true;
             }
 
             void present() override {
-                if (!drawable_)
-                    return;
                 const autorelease_scope pool;
-                id<MTLCommandBuffer> cb = [device_.queue() commandBuffer];
-                [cb presentDrawable:drawable_];
-                device_.commit(cb);
-                drawable_ = nil;
+                if (drawable_) {
+#if TARGET_OS_OSX
+                    drawable_mailbox::track(drawable_, desc_.on_presented);
+#endif
+                    id<MTLCommandBuffer> cb = [device_.queue() commandBuffer];
+                    [cb presentDrawable:drawable_];
+                    // Graphics submission already fences frame resources.
+                    device_.commit(cb, false);
+                    drawable_ = nil;
+                }
+                device_.set_surface_texture(handle_, nil);
+#if TARGET_OS_OSX
+                if (use_mailbox())
+                    mailbox_.submitted(layer_, device_.queue());
+#endif
             }
 
             bool resize(uint32_t w, uint32_t h) override {
+#if TARGET_OS_OSX
+                mailbox_.reset();
+#endif
                 width_ = w;
                 height_ = h;
                 if (!w || !h)
@@ -92,6 +118,7 @@ namespace conduit::metal {
             void set_present_mode(present_mode mode) override {
                 present_mode_ = mode;
 #if TARGET_OS_OSX
+                mailbox_.reset();
                 layer_.displaySyncEnabled = mode != present_mode::immediate;
 #endif
             }
@@ -104,6 +131,12 @@ namespace conduit::metal {
             bool is_hdr() const override { return hdr_; }
 
         private:
+#if TARGET_OS_OSX
+            bool use_mailbox() const {
+                return desc_.async_acquire && desc_.allow_sampling && present_mode_ == present_mode::immediate;
+            }
+            drawable_mailbox mailbox_;
+#endif
             device& device_;
             swapchain_desc desc_;
             CAMetalLayer* layer_ = nil;

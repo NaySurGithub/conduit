@@ -900,17 +900,22 @@ namespace conduit::metal {
         [after addCompletedHandler:^(id<MTLCommandBuffer>) { timeline->raise(value); }];
     }
 
-    void device::commit(id<MTLCommandBuffer> cb) {
-        const uint64_t serial = committed_.fetch_add(1, std::memory_order_relaxed) + 1;
+    void device::commit(id<MTLCommandBuffer> cb, bool uses_frame_resources) {
+        const uint64_t serial = uses_frame_resources ? committed_.fetch_add(1, std::memory_order_relaxed) + 1 : 0;
         std::shared_ptr<timeline> done = completed_;
         std::shared_ptr<std::atomic<bool>> lost = lost_;
         [cb addCompletedHandler:^(id<MTLCommandBuffer> finished) {
           if (finished.status == MTLCommandBufferStatusError) {
               const NSInteger code = finished.error.code;
-              if (code == MTLCommandBufferErrorDeviceRemoved || code == MTLCommandBufferErrorAccessRevoked)
+              bool device_lost = code == MTLCommandBufferErrorAccessRevoked;
+#if TARGET_OS_OSX
+              device_lost = device_lost || code == MTLCommandBufferErrorDeviceRemoved;
+#endif
+              if (device_lost)
                   lost->store(true, std::memory_order_relaxed);
           }
-          done->raise(serial);
+          if (serial)
+              done->raise(serial);
         }];
         [cb commit];
     }
@@ -958,9 +963,13 @@ namespace conduit::metal {
 
     memory_budget device::query_memory_budget() {
         memory_budget m;
-        m.device_budget = device_.recommendedMaxWorkingSetSize;
         m.device_usage = device_.currentAllocatedSize;
-        m.valid = true;
+        if (@available(macOS 10.13, iOS 16.0, *)) {
+            m.device_budget = device_.recommendedMaxWorkingSetSize;
+            m.valid = true;
+        } else {
+            m.valid = false;
+        }
         return m;
     }
 

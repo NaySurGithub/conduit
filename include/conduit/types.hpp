@@ -606,6 +606,11 @@ namespace conduit {
         bool wayland = false;
     };
 
+    // Called on a platform thread for each drawable with presentation feedback.
+    // The callback must remain valid after swapchain destruction until queued
+    // presentations finish. A skipped drawable reports false.
+    using presentation_callback = void (*)(bool displayed) noexcept;
+
     struct swapchain_desc {
         native_window window;
         uint32_t width = 0;
@@ -617,6 +622,10 @@ namespace conduit {
         // With a vendor-managed pacing path (Reflex), do not add a second DXGI
         // frame-latency wait. The host must handle pacing in that case.
         bool external_frame_pacing = false;
+        // macOS Metal, immediate mode with sampling allowed. When all drawables
+        // are busy, a newer render may replace a pending frame before presentation.
+        bool async_acquire = false;
+        presentation_callback on_presented = nullptr;
     };
 
     struct native_handles {
