@@ -433,7 +433,7 @@ namespace conduit::metal {
         void set_surface_texture(texture_handle handle, id<MTLTexture> texture);
         void resize_surface_texture(texture_handle handle, uint32_t width, uint32_t height);
         void signal_when_done(id<MTLCommandBuffer> after, fence_handle fence, uint64_t value);
-        void commit(id<MTLCommandBuffer> cb);
+        void commit(id<MTLCommandBuffer> cb, bool uses_frame_resources = true);
 
         handle_pool<buffer_tag, buffer> buffers_;
         handle_pool<texture_tag, texture> textures_;
