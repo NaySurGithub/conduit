@@ -338,14 +338,8 @@ namespace conduit::metal {
         bind_group g;
         g.layout = desc.layout;
         g.entries.assign(desc.entries.begin(), desc.entries.end());
-        g.indexed = !desc.per_frame && g.entries.size() <= 127;
-        if (g.indexed)
-            g.index_of.fill(-1);
-        for (size_t i = 0; g.indexed && i < g.entries.size(); i++) {
-            const bind_group_entry& e = g.entries[i];
-            if (e.array_index == 0 && e.binding < g.index_of.size() && g.index_of[e.binding] < 0)
-                g.index_of[e.binding] = static_cast<int8_t>(i);
-        }
+        if (!desc.per_frame)
+            g.lookup.assign(g.entries);
         for (size_t i = 0; i < g.entries.size(); i++) {
             const bind_group_entry& e = g.entries[i];
             if (!e.texture.texture)

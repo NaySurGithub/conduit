@@ -9,6 +9,7 @@
 #include "common/upload_pages.hpp"
 #include "gles/gles_gl.hpp"
 #include "gles/recorded_state.hpp"
+#include "gles/binding_index.hpp"
 #include "gles/gl_thread.hpp"
 #include "gles/gles_platform.hpp"
 
@@ -97,11 +98,10 @@ namespace conduit::gles {
     struct bind_group {
         bind_layout_handle layout;
         std::vector<bind_group_entry> entries;
-        // entry index by binding number, -1 when the group has none
-        std::vector<int32_t> by_binding;
+        binding_index lookup;
 
         const bind_group_entry* find(uint32_t binding) const {
-            return binding < by_binding.size() && by_binding[binding] >= 0 ? &entries[by_binding[binding]] : nullptr;
+            return lookup.find(entries, binding);
         }
     };
 

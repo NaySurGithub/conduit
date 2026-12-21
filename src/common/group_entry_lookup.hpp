@@ -10,14 +10,14 @@ namespace conduit::detail {
     class group_entry_lookup {
     public:
         void assign(std::span<const bind_group_entry> entries) {
-            index_.fill(missing);
-            indexed_ = entries.size() < missing;
+            indexed_ = entries.size() <= missing;
             if (!indexed_)
                 return;
+            index_.fill(missing);
             for (size_t i = 0; i < entries.size(); ++i) {
                 const auto& e = entries[i];
                 if (e.array_index == 0 && e.binding < index_.size() && index_[e.binding] == missing)
-                    index_[e.binding] = static_cast<uint16_t>(i);
+                    index_[e.binding] = static_cast<uint8_t>(i);
             }
         }
         const bind_group_entry* find(std::span<const bind_group_entry> entries, uint32_t binding) const {
@@ -32,8 +32,9 @@ namespace conduit::detail {
         }
 
     private:
-        static constexpr uint16_t missing = 0xffff;
-        std::array<uint16_t, 32> index_{};
+        // Cover 48 texture/sampler pairs. Larger tables keep the exact scan semantics.
+        static constexpr uint8_t missing = 0xff;
+        std::array<uint8_t, 96> index_{};
         bool indexed_ = false;
     };
 }
