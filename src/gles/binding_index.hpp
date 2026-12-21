@@ -33,10 +33,9 @@ namespace conduit::gles {
             if (dense_)
                 return binding < entries.size() ? &entries[binding] : nullptr;
             if (indices_.empty()) {
-                for (auto it = entries.rbegin(); it != entries.rend(); ++it)
-                    if (it->binding == binding)
-                        return &*it;
-                return nullptr;
+                const auto it = std::find_if(entries.rbegin(), entries.rend(),
+                                             [binding](const auto& entry) { return entry.binding == binding; });
+                return it == entries.rend() ? nullptr : &*it;
             }
             if (binding >= indices_.size() || indices_[binding] < 0)
                 return nullptr;
