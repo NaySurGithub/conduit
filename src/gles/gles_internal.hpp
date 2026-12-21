@@ -100,9 +100,7 @@ namespace conduit::gles {
         std::vector<bind_group_entry> entries;
         binding_index lookup;
 
-        const bind_group_entry* find(uint32_t binding) const {
-            return lookup.find(entries, binding);
-        }
+        const bind_group_entry* find(uint32_t binding) const { return lookup.find(entries, binding); }
     };
 
     // where one descriptor of a pipeline layout ends up in GL

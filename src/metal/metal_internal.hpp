@@ -123,9 +123,7 @@ namespace conduit::metal {
             texture_dim dim = texture_dim::tex2d;
         };
         std::vector<resolved_view> views;
-        const bind_group_entry* find(uint32_t binding) const {
-            return lookup.find(entries, binding);
-        }
+        const bind_group_entry* find(uint32_t binding) const { return lookup.find(entries, binding); }
     };
 
     struct pipeline_layout {
