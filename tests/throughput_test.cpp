@@ -8,7 +8,6 @@
 #include "common/snapshot_pool.hpp"
 #include "common/upload_pages.hpp"
 #include "gles/gl_thread.hpp"
-#include "gles/binding_index.hpp"
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -160,7 +159,7 @@ namespace {
         std::mt19937 rng(45);
         std::vector<bind_group_entry> entries;
         group_entry_lookup lookup;
-        gles::binding_index gl;
+        gl_group_entry_lookup gl;
         for (unsigned n = 0; n < 1500; ++n) {
             entries.resize(n % 3 == 0 ? 255 + n % 2 : rng() % 110);
             for (auto& e : entries) {

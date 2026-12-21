@@ -9,7 +9,7 @@
 #include "common/upload_pages.hpp"
 #include "gles/gles_gl.hpp"
 #include "gles/recorded_state.hpp"
-#include "gles/binding_index.hpp"
+#include "common/group_entry_lookup.hpp"
 #include "gles/gl_thread.hpp"
 #include "gles/gles_platform.hpp"
 
@@ -98,7 +98,7 @@ namespace conduit::gles {
     struct bind_group {
         bind_layout_handle layout;
         std::vector<bind_group_entry> entries;
-        binding_index lookup;
+        detail::gl_group_entry_lookup lookup;
 
         const bind_group_entry* find(uint32_t binding) const { return lookup.find(entries, binding); }
     };
