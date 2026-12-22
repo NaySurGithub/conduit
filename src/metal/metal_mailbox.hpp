@@ -16,6 +16,7 @@ namespace conduit::metal {
     class drawable_mailbox {
         struct state_t {
             std::mutex mutex;
+            dispatch_queue_t presenter = dispatch_queue_create("conduit.metal.present", DISPATCH_QUEUE_SERIAL);
             presentation_callback callback = nullptr;
             id<CAMetalDrawable> ready = nil;
             id<MTLTexture> pending = nil;
@@ -41,7 +42,7 @@ namespace conduit::metal {
                           slot->fetching = false;
                           return;
                       }
-                      copy(queue, slot->pending, drawable, slot->callback);
+                      copy(queue, slot->pending, drawable, slot);
                       slot->spare = slot->pending;
                       slot->pending = nil;
                   }
@@ -49,10 +50,26 @@ namespace conduit::metal {
             });
         }
 
+        // presentDrawable: can stall Metal submission on the window server. Keep
+        // the same scheduling point, but serialize presents off the GPU queue.
+        // The layer's drawable pool bounds the number of outstanding presents.
+        static void schedule(std::shared_ptr<state_t> slot, id<MTLCommandBuffer> cb, id<MTLDrawable> drawable) {
+            [cb addScheduledHandler:^(id<MTLCommandBuffer>) {
+              dispatch_async(slot->presenter, ^{
+                {
+                    std::lock_guard lock(slot->mutex);
+                    if (slot->cancelled)
+                        return;
+                }
+                [drawable present];
+              });
+            }];
+        }
+
         // All writes and copies use the same Metal queue. Commit the copy before
         // recycling its source so that a later frame cannot overwrite it first.
         static void copy(id<MTLCommandQueue> queue, id<MTLTexture> source, id<CAMetalDrawable> drawable,
-                         presentation_callback callback) {
+                         const std::shared_ptr<state_t>& slot) {
             id<MTLTexture> target = drawable.texture;
             if (source.width != target.width || source.height != target.height ||
                 source.pixelFormat != target.pixelFormat)
@@ -70,12 +87,19 @@ namespace conduit::metal {
                  destinationLevel:0
                 destinationOrigin:origin];
             [blit endEncoding];
-            track(drawable, callback);
-            [cb presentDrawable:drawable];
+            track(drawable, slot->callback);
+            schedule(slot, cb, drawable);
             [cb commit];
         }
 
     public:
+        void present(id<MTLCommandBuffer> cb, id<MTLDrawable> drawable) {
+            if (state)
+                schedule(state, cb, drawable);
+            else
+                [cb presentDrawable:drawable];
+        }
+
         static void track(id<MTLDrawable> drawable, presentation_callback callback) {
             if (!callback)
                 return;
@@ -141,7 +165,7 @@ namespace conduit::metal {
             if (rendering) {
                 if (state->ready) {
                     // A drawable arrived while encoding this frame.
-                    copy(queue, rendering, state->ready, state->callback);
+                    copy(queue, rendering, state->ready, state);
                     state->ready = nil;
                     state->spare = rendering;
                 } else {

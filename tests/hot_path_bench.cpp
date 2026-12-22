@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -135,8 +136,14 @@ namespace {
                     static_cast<unsigned long long>(checksum));
     }
 }
-int main() {
+int main() try {
     command_recording();
     retirement();
     handle_lookup();
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "Unexpected exception: %s\n", error.what());
+    return 1;
+} catch (...) {
+    std::fputs("Unexpected non-standard exception\n", stderr);
+    return 1;
 }

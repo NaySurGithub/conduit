@@ -412,11 +412,13 @@ namespace conduit {
                 thread.join();
         }
         void record_one(size_t i) {
-            command_list* list = nullptr;
+            command_list* list;
             try {
                 list = dev->acquire_command_list(queue);
             } catch (...) {
-                // Leave a null entry: the owner decides how to recover without submitting partial work.
+                // A missing list prevents the owner from submitting a partial batch.
+                lists[i] = nullptr;
+                return;
             }
             lists[i] = list;
             if (list && jobs[i].record)

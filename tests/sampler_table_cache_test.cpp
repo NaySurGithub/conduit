@@ -15,7 +15,7 @@
 struct collision_hash {
     uint64_t operator()(std::span<const uint32_t>) const { return 7; }
 };
-template <class Hash> void compare(unsigned iterations, unsigned keyCount) {
+template <class Hash> void compare(unsigned iterations, unsigned key_count) {
     conduit::detail::sampler_table_cache<Hash> cache;
     struct reference {
         int index;
@@ -48,7 +48,7 @@ template <class Hash> void compare(unsigned iterations, unsigned keyCount) {
                 live[at] = std::move(live.back());
             live.pop_back();
         } else {
-            const uint32_t k = rng() % keyCount;
+            const uint32_t k = rng() % key_count;
             std::vector<uint32_t> key{k % 5, k / 5};
             if (k & 1)
                 key.push_back(k);

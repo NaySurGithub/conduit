@@ -957,6 +957,7 @@ namespace conduit::vk {
             validator_.on_destroy(h);
         if (!dynamic_rendering_) {
             std::vector<VkImageView> views;
+            views.reserve(rec.views.size());
             for (auto& [key, view] : rec.views)
                 views.push_back(view);
             forget_framebuffers(views);
@@ -1812,6 +1813,7 @@ namespace conduit::vk {
         retire([this, rec = std::move(rec)] {
             if (!dynamic_rendering_) {
                 std::vector<VkImageView> views;
+                views.reserve(rec.views.size());
                 for (auto& [key, view] : rec.views)
                     views.push_back(view);
                 forget_framebuffers(views);
@@ -2463,7 +2465,7 @@ namespace conduit::vk {
     // kept across frames by attachments; one pushed out of the cache lives on until its frame slot comes round
     VkFramebuffer device::make_framebuffer(VkRenderPass pass, const VkImageView* views, uint32_t count, uint32_t width,
                                            uint32_t height) {
-        constexpr size_t kKept = 64;
+        constexpr size_t max_cached_framebuffers = 64;
         {
             std::lock_guard lock(framebuffer_mutex_);
             for (cached_framebuffer& c : framebuffer_cache_)
@@ -2490,7 +2492,7 @@ namespace conduit::vk {
             slot_framebuffers_[slot_].push_back(fb);
             return fb;
         }
-        if (framebuffer_cache_.size() >= kKept) {
+        if (framebuffer_cache_.size() >= max_cached_framebuffers) {
             auto oldest = std::min_element(
                 framebuffer_cache_.begin(), framebuffer_cache_.end(),
                 [](const cached_framebuffer& a, const cached_framebuffer& b) { return a.used < b.used; });

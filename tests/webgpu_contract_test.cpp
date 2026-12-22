@@ -24,21 +24,21 @@ int main() {
         if (dev->caps().limits.max_push_constant_bytes != 0 || dev->create_pipeline_layout(invalid))
             return 1;
         const char bad[] = "var<uniform> push_0: vec4<f32>; @compute @workgroup_size(1) fn main() {}";
-        shader_desc badDesc{};
-        badDesc.format = shader_format::wgsl;
-        badDesc.stage = shader_stage::compute;
-        badDesc.code = std::span(reinterpret_cast<const uint8_t*>(bad), sizeof(bad) - 1);
-        badDesc.entry = "main";
-        badDesc.name = "unbound uniform regression";
-        if (dev->create_shader(badDesc))
+        shader_desc bad_desc{};
+        bad_desc.format = shader_format::wgsl;
+        bad_desc.stage = shader_stage::compute;
+        bad_desc.code = std::span(reinterpret_cast<const uint8_t*>(bad), sizeof(bad) - 1);
+        bad_desc.entry = "main";
+        bad_desc.name = "unbound uniform regression";
+        if (dev->create_shader(bad_desc))
             return 10;
         const auto layout = dev->create_bind_layout({});
         if (!layout)
             return 2;
         pipeline_layout_desc valid{};
         valid.sets[0] = layout;
-        const auto pipelineLayout = dev->create_pipeline_layout(valid);
-        if (!pipelineLayout)
+        const auto pipeline_layout = dev->create_pipeline_layout(valid);
+        if (!pipeline_layout)
             return 3;
         bind_group_desc group{};
         group.layout = layout;
@@ -67,22 +67,22 @@ int main() {
             return 9;
         dev->end_frame();
         dev->destroy(persistent);
-        dev->destroy(pipelineLayout);
+        dev->destroy(pipeline_layout);
         dev->destroy(layout);
         auto& native = static_cast<webgpu::webgpu_device&>(*dev);
         const auto surface = native.create_surface_texture(format::rgba8_unorm, 4, 4, true);
         bind_layout_entry entry{};
         entry.type = binding_type::sampled_texture;
         entry.stages = shader_stage::fragment;
-        bind_layout_desc surfaceLayoutDesc{};
-        surfaceLayoutDesc.entries = std::span(&entry, 1);
-        const auto surfaceLayout = dev->create_bind_layout(surfaceLayoutDesc);
+        bind_layout_desc surface_layout_desc{};
+        surface_layout_desc.entries = std::span(&entry, 1);
+        const auto surface_layout = dev->create_bind_layout(surface_layout_desc);
         bind_group_entry binding{};
         binding.texture.texture = surface;
-        bind_group_desc surfaceGroupDesc{};
-        surfaceGroupDesc.layout = surfaceLayout;
-        surfaceGroupDesc.entries = std::span(&binding, 1);
-        const auto surfaceGroup = dev->create_bind_group(surfaceGroupDesc);
+        bind_group_desc surface_group_desc{};
+        surface_group_desc.layout = surface_layout;
+        surface_group_desc.entries = std::span(&binding, 1);
+        const auto surface_group = dev->create_bind_group(surface_group_desc);
         WGPUBindGroupLayoutEntry ne{};
         ne.visibility = WGPUShaderStage_Fragment;
         ne.texture.sampleType = WGPUTextureSampleType_Float;
@@ -100,21 +100,21 @@ int main() {
         td.mipLevelCount = td.sampleCount = 1;
         td.usage = WGPUTextureUsage_TextureBinding;
         native.set_surface_texture(surface, wgpuDeviceCreateTexture(native.dev(), &td));
-        auto first = native.native_group_for(surfaceGroup, ns);
+        auto first = native.native_group_for(surface_group, ns);
         if (!first)
             return 11;
         wgpuBindGroupAddRef(first);
         native.set_surface_texture(surface, wgpuDeviceCreateTexture(native.dev(), &td));
-        auto second = native.native_group_for(surfaceGroup, ns);
+        auto second = native.native_group_for(surface_group, ns);
         const bool refreshed = second && second != first;
         wgpuBindGroupRelease(first);
         if (!refreshed)
             return 12;
         native.set_surface_texture(surface, nullptr);
-        if (native.native_group_for(surfaceGroup, ns))
+        if (native.native_group_for(surface_group, ns))
             return 13;
-        dev->destroy(surfaceGroup);
-        dev->destroy(surfaceLayout);
+        dev->destroy(surface_group);
+        dev->destroy(surface_layout);
         dev->destroy(surface);
         dev->wait_idle();
         std::puts("WebGPU: unsupported push layouts rejected; transient groups reclaimed");

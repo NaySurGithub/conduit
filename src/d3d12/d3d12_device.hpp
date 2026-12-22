@@ -39,6 +39,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace conduit::d3d12 {
@@ -573,8 +574,13 @@ namespace conduit::d3d12 {
         // stripe of their name, so compile threads load different pipelines at once. stores and
         // serialization stay under library_mutex_ so a serialized size cannot change before the copy
         std::mutex library_mutex_;
-        std::array<std::mutex, 8> library_load_mutex_;
-        std::mutex& load_mutex(uint64_t key) { return library_load_mutex_[key % library_load_mutex_.size()]; }
+        struct library_stripe {
+            std::mutex mutex;
+            std::unordered_set<std::wstring> stored;
+        };
+        std::array<library_stripe, 8> library_stripes_;
+        library_stripe& stripe_for(uint64_t key) { return library_stripes_[key % library_stripes_.size()]; }
+        void store_pipeline(uint64_t key, const std::wstring& name, ID3D12PipelineState* pipeline);
 
         struct pipeline_job;
         void run_pipeline_job(pipeline_job& job);

@@ -11,9 +11,11 @@
 #include <array>
 #include <cassert>
 #include <cstdio>
+#include <exception>
 #include <memory>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -24,8 +26,9 @@ namespace {
     void jobs_and_uploads() {
         unsigned called = 0;
         inline_job small([p = std::make_unique<unsigned>(7), &called] { called += *p; });
+        const auto& source = small;
         inline_job moved(std::move(small));
-        assert(!small && moved);
+        assert(!source && moved);
         moved();
         moved.reset();
         assert(called == 7 && !moved);
@@ -81,7 +84,8 @@ namespace {
                     src.fill(static_cast<uint8_t>(i));
                     auto snapshot = pool.copy_unique(src.data(), src.size());
                     worker.post([&, t, i, snapshot = std::move(snapshot)] {
-                        assert(seen[t]++ == i);
+                        assert(seen[t] == i);
+                        ++seen[t];
                         for (size_t j = 0; j < snapshot->size(); ++j)
                             assert(snapshot->data()[j] == static_cast<uint8_t>(i));
                     });
@@ -95,10 +99,13 @@ namespace {
             for (auto n : seen)
                 assert(n == 5000);
         });
+        bool propagated = false;
         try {
             worker.call([]() -> void { throw std::runtime_error("test"); });
-            assert(false);
-        } catch (const std::runtime_error&) {}
+        } catch (const std::runtime_error& error) {
+            propagated = std::string_view(error.what()) == "test";
+        }
+        assert(propagated);
         worker.stop();
         worker.start();
         assert(worker.call([] { return std::make_unique<int>(42); }) != nullptr);
@@ -219,8 +226,14 @@ namespace {
         std::puts("345,000 descriptor lookups, sealed-only fence polls and batched counters passed");
     }
 }
-int main() {
+int main() try {
     jobs_and_uploads();
     pages();
     lookup_and_poll();
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "Unexpected exception: %s\n", error.what());
+    return 1;
+} catch (...) {
+    std::fputs("Unexpected non-standard exception\n", stderr);
+    return 1;
 }

@@ -485,7 +485,9 @@ namespace conduit::gles {
                         gl_.glGetShaderiv(s, GL_INFO_LOG_LENGTH, &length);
                         std::string log(static_cast<size_t>(std::max(length, 1)), '\0');
                         gl_.glGetShaderInfoLog(s, length, nullptr, log.data());
-                        report_error("GLSL compile failed (" + label + "):\n" + log + "\n--- source ---\n" + source);
+                        std::string message = "GLSL compile failed (";
+                        message.append(label).append("):\n").append(log).append("\n--- source ---\n").append(source);
+                        report_error(message);
                     }
                     if (compiled) {
                         GLint length = 0;

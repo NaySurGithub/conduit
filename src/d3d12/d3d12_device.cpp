@@ -721,6 +721,7 @@ namespace conduit::d3d12 {
             row.fill(-1);
         rp.push_bytes = desc.push_constant_bytes;
 
+        std::array<shader_stage, max_bind_groups> table_stages{};
         std::array<std::vector<D3D12_DESCRIPTOR_RANGE1>, max_bind_groups> table_ranges;
         std::array<std::vector<D3D12_DESCRIPTOR_RANGE1>, max_bind_groups> sampler_ranges;
         for (uint32_t s = 0; s < max_bind_groups; s++) {
@@ -754,7 +755,12 @@ namespace conduit::d3d12 {
                 case binding_type::uniform_buffer_dynamic:
                     continue;
                 }
-                (e.type == binding_type::sampler ? sampler_ranges[s] : table_ranges[s]).push_back(r);
+                if (e.type == binding_type::sampler) {
+                    sampler_ranges[s].push_back(r);
+                } else {
+                    table_stages[s] = table_stages[s] | e.stages;
+                    table_ranges[s].push_back(r);
+                }
             }
         }
 
@@ -776,7 +782,9 @@ namespace conduit::d3d12 {
                 D3D12_ROOT_PARAMETER1 p{};
                 p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
                 p.DescriptorTable = {static_cast<UINT>(table_ranges[s].size()), table_ranges[s].data()};
-                p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+                // An all-stage SRV table requires non-pixel read access even for a fragment-only texture.
+                p.ShaderVisibility = table_stages[s] == shader_stage::fragment ? D3D12_SHADER_VISIBILITY_PIXEL
+                                                                               : D3D12_SHADER_VISIBILITY_ALL;
                 rp.table[s] = static_cast<int>(params.size());
                 params.push_back(p);
             }
@@ -838,6 +846,16 @@ namespace conduit::d3d12 {
         return done.wait_for(lock, std::chrono::nanoseconds(timeout_ns), [&] { return state.load() != 0; });
     }
 
+    void device::store_pipeline(uint64_t key, const std::wstring& name, ID3D12PipelineState* pipeline) {
+        auto& stripe = stripe_for(key);
+        std::lock_guard name_lock(stripe.mutex);
+        if (stripe.stored.contains(name))
+            return;
+        std::lock_guard library_lock(library_mutex_);
+        if (SUCCEEDED(pipeline_library_->StorePipeline(name.c_str(), pipeline)))
+            stripe.stored.insert(name);
+    }
+
     void device::run_pipeline_job(pipeline_job& job) {
         // the desc points into the job, which lives on the heap until this returns
         job.pd.pRootSignature = job.root.get();
@@ -854,17 +872,17 @@ namespace conduit::d3d12 {
         winrt::com_ptr<ID3D12PipelineState> pso;
         HRESULT hr = E_FAIL;
         if (pipeline_library_) {
-            std::lock_guard lock(load_mutex(job.key));
-            hr = pipeline_library_->LoadGraphicsPipeline(job.library_name.c_str(), &job.pd,
-                                                         winrt::guid_of<ID3D12PipelineState>(), pso.put_void());
+            auto& stripe = stripe_for(job.key);
+            std::lock_guard lock(stripe.mutex);
+            if (!pipeline_library_data_.empty() || stripe.stored.contains(job.library_name))
+                hr = pipeline_library_->LoadGraphicsPipeline(job.library_name.c_str(), &job.pd,
+                                                             winrt::guid_of<ID3D12PipelineState>(), pso.put_void());
         }
         if (FAILED(hr)) {
             pso = nullptr;
             hr = device_->CreateGraphicsPipelineState(&job.pd, winrt::guid_of<ID3D12PipelineState>(), pso.put_void());
-            if (SUCCEEDED(hr) && pipeline_library_) {
-                std::lock_guard lock(library_mutex_);
-                pipeline_library_->StorePipeline(job.library_name.c_str(), pso.get());
-            }
+            if (SUCCEEDED(hr) && pipeline_library_)
+                store_pipeline(job.key, job.library_name, pso.get());
         }
         pipeline_build& b = *job.build;
         {
@@ -1136,16 +1154,16 @@ namespace conduit::d3d12 {
         }
         HRESULT hr = E_FAIL;
         if (pipeline_library_) {
-            std::lock_guard lock(load_mutex(key));
-            hr = pipeline_library_->LoadGraphicsPipeline(name.c_str(), &pd, winrt::guid_of<ID3D12PipelineState>(),
-                                                         rec.pso.put_void());
+            auto& stripe = stripe_for(key);
+            std::lock_guard lock(stripe.mutex);
+            if (!pipeline_library_data_.empty() || stripe.stored.contains(name))
+                hr = pipeline_library_->LoadGraphicsPipeline(name.c_str(), &pd, winrt::guid_of<ID3D12PipelineState>(),
+                                                             rec.pso.put_void());
         }
         if (FAILED(hr)) {
             hr = device_->CreateGraphicsPipelineState(&pd, winrt::guid_of<ID3D12PipelineState>(), rec.pso.put_void());
-            if (SUCCEEDED(hr) && pipeline_library_) {
-                std::lock_guard lock(library_mutex_);
-                pipeline_library_->StorePipeline(name.c_str(), rec.pso.get());
-            }
+            if (SUCCEEDED(hr) && pipeline_library_)
+                store_pipeline(key, name, rec.pso.get());
         }
         if (FAILED(hr)) {
             {
@@ -1190,16 +1208,16 @@ namespace conduit::d3d12 {
         pipeline_rec rec;
         HRESULT hr = E_FAIL;
         if (pipeline_library_) {
-            std::lock_guard lock(load_mutex(key));
-            hr = pipeline_library_->LoadComputePipeline(name.c_str(), &pd, winrt::guid_of<ID3D12PipelineState>(),
-                                                        rec.pso.put_void());
+            auto& stripe = stripe_for(key);
+            std::lock_guard lock(stripe.mutex);
+            if (!pipeline_library_data_.empty() || stripe.stored.contains(name))
+                hr = pipeline_library_->LoadComputePipeline(name.c_str(), &pd, winrt::guid_of<ID3D12PipelineState>(),
+                                                            rec.pso.put_void());
         }
         if (FAILED(hr)) {
             hr = device_->CreateComputePipelineState(&pd, winrt::guid_of<ID3D12PipelineState>(), rec.pso.put_void());
-            if (SUCCEEDED(hr) && pipeline_library_) {
-                std::lock_guard lock(library_mutex_);
-                pipeline_library_->StorePipeline(name.c_str(), rec.pso.get());
-            }
+            if (SUCCEEDED(hr) && pipeline_library_)
+                store_pipeline(key, name, rec.pso.get());
         }
         if (FAILED(hr)) {
             report_error("CreateComputePipelineState failed");

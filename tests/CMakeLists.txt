@@ -4,6 +4,16 @@ function(conduit_test name)
     target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src")
 endfunction()
 
+if(CONDUIT_METAL AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_executable(metal_mailbox_test metal_mailbox_test.mm)
+    set_source_files_properties(metal_mailbox_test.mm PROPERTIES
+        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+    target_include_directories(metal_mailbox_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(metal_mailbox_test PRIVATE conduit::conduit)
+    add_test(NAME metal_mailbox_test COMMAND metal_mailbox_test)
+    set_tests_properties(metal_mailbox_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 10)
+endif()
+
 conduit_test(color_mip_policy_test)
 add_test(NAME color_mip_policy_test COMMAND color_mip_policy_test)
 
@@ -52,6 +62,7 @@ set_tests_properties(hot_path_test PROPERTIES TIMEOUT 60)
 conduit_test(submission_test)
 add_test(NAME submission_test COMMAND submission_test)
 conduit_test(descriptor_batch_test)
+target_include_directories(descriptor_batch_test SYSTEM PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
 add_test(NAME descriptor_batch_test COMMAND descriptor_batch_test)
 conduit_test(queue_graph_test)
 add_test(NAME queue_graph_test COMMAND queue_graph_test)
@@ -268,15 +279,3 @@ foreach(id IN LISTS gpu_test_apis)
         set_tests_properties(gpu_selftest_${id} PROPERTIES ENVIRONMENT "CONDUIT_REQUIRE_NATIVE_GPU=1")
     endif()
 endforeach()
-
-
-
-if(CONDUIT_METAL AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    add_executable(metal_mailbox_test metal_mailbox_test.mm)
-    set_source_files_properties(metal_mailbox_test.mm PROPERTIES
-        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    target_include_directories(metal_mailbox_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(metal_mailbox_test PRIVATE conduit::conduit)
-    add_test(NAME metal_mailbox_test COMMAND metal_mailbox_test)
-    set_tests_properties(metal_mailbox_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 10)
-endif()

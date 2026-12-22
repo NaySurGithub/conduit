@@ -208,7 +208,6 @@ namespace conduit {
             bool in_rendering_ = false;
             pipeline_handle pipeline_;
             std::array<bind_group_handle, max_bind_groups> bound_sets_{};
-            std::array<std::array<uint32_t, max_dynamic_offsets>, max_bind_groups> dynamic_offsets_{};
             buffer_handle index_buffer_;
             std::array<buffer_handle, max_vertex_streams> vertex_buffers_{};
             std::array<format, max_color_targets> color_formats_{};
