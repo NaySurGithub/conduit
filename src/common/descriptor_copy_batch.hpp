@@ -9,22 +9,22 @@ namespace conduit::detail {
     public:
         static_assert(Capacity > 0);
         template <class Flush> void push(uint32_t at, Handle src, Flush&& sink) {
-            if (count && (count == Capacity || uint64_t{first} + count != at))
+            if (count_ && (count_ == Capacity || uint64_t{first_} + count_ != at))
                 flush(sink);
-            if (!count)
-                first = at;
-            sources[count++] = src;
+            if (!count_)
+                first_ = at;
+            sources_[count_++] = src;
         }
         template <class Flush> void flush(Flush&& sink) {
-            if (!count)
+            if (!count_)
                 return;
-            sink(first, std::span<const Handle>(sources.data(), count));
-            count = 0;
+            sink(first_, std::span<const Handle>(sources_.data(), count_));
+            count_ = 0;
         }
 
     private:
-        std::array<Handle, Capacity> sources{};
-        uint32_t first = 0;
-        std::size_t count = 0;
+        std::array<Handle, Capacity> sources_{};
+        uint32_t first_ = 0;
+        std::size_t count_ = 0;
     };
 }

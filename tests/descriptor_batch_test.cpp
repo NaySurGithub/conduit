@@ -3,17 +3,13 @@
 #endif
 #include "common/descriptor_copy_batch.hpp"
 #include "common/descriptor_write_batch.hpp"
+#include <vulkan/vulkan_core.h>
 #include <cassert>
 #include <cstdio>
 #include <random>
 #include <vector>
 #include <array>
 using namespace conduit::detail;
-struct Write {
-    unsigned dstSet = 1, dstBinding = 0, dstArrayElement = 0, descriptorCount = 1, descriptorType = 0;
-    const int* pBufferInfo = nullptr;
-    const int* pImageInfo = nullptr;
-};
 int main() {
     std::mt19937 rng(8967);
     uint64_t items = 0, copies = 0, writes = 0;
@@ -26,8 +22,9 @@ int main() {
             for (unsigned j = 0; j < src.size(); ++j)
                 actual[at + j] = src[j];
         };
-        std::array<int, 128> bi{}, ii{};
-        std::array<Write, 128> batched{}, original{};
+        std::array<VkDescriptorBufferInfo, 128> bi{};
+        std::array<VkDescriptorImageInfo, 128> ii{};
+        std::array<VkWriteDescriptorSet, 128> batched{}, original{};
         unsigned n = 0, b = 0, i = 0, at = 0, idx = 0;
         for (unsigned k = 0; k < 128; ++k) {
             at = k % 4 == 0 ? rng() % 100 : (at + 1) % 128;
@@ -39,19 +36,19 @@ int main() {
                 ++copies;
             } else
                 batch.push(at, value, flush);
-            Write w;
+            VkWriteDescriptorSet w{};
+            w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w.descriptorCount = 1;
             if (k % 8 == 0)
                 idx = rng() % 24;
             else
                 ++idx;
             w.dstBinding = k / 32;
             w.dstArrayElement = idx;
-            w.descriptorType = (k / 16) % 2;
-            if (w.descriptorType) {
-                ii[i] = static_cast<int>(k);
+            w.descriptorType = (k / 16) % 2 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            if (w.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) {
                 w.pImageInfo = &ii[i++];
             } else {
-                bi[b] = static_cast<int>(k);
                 w.pBufferInfo = &bi[b++];
             }
             original[k] = w;
