@@ -6,6 +6,7 @@
 #include <conduit/submission.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstring>
 
@@ -682,7 +683,9 @@ namespace conduit::vk {
     void cmd_list::set_viewport(const viewport& v) {
         // negative height keeps clip space y-up like d3d, with no change to shaders or winding
         const VkViewport next = {v.x, v.y + v.height, v.width, -v.height, v.min_depth, v.max_depth};
-        if (have_viewport_ && !invalid_ && std::memcmp(&next, &viewport_, sizeof(next)) == 0)
+        using viewport_bits = std::array<uint32_t, 6>;
+        if (have_viewport_ && !invalid_ &&
+            std::bit_cast<viewport_bits>(next) == std::bit_cast<viewport_bits>(viewport_))
             return;
         viewport_ = next;
         have_viewport_ = true;

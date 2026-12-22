@@ -615,7 +615,7 @@ namespace conduit::gles {
         std::mutex stream_pool_mutex_;
         std::vector<detail::command_bytes> stream_pool_;
         size_t stream_pool_bytes_ = 0;
-        static constexpr size_t stream_pool_budget_ = 64u << 20;
+        static constexpr size_t stream_pool_budget = 64u << 20;
 
     public:
         detail::command_bytes take_stream() {
@@ -630,7 +630,7 @@ namespace conduit::gles {
         void recycle_streams(std::span<detail::command_bytes> streams) {
             std::lock_guard lock(stream_pool_mutex_);
             for (auto& s : streams)
-                if (stream_pool_.size() < 32 && s.capacity() <= stream_pool_budget_ - stream_pool_bytes_) {
+                if (stream_pool_.size() < 32 && s.capacity() <= stream_pool_budget - stream_pool_bytes_) {
                     stream_pool_bytes_ += s.capacity();
                     s.clear();
                     stream_pool_.push_back(std::move(s));

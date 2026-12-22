@@ -14,14 +14,15 @@ namespace conduit::detail {
         template <class F>
             requires(!std::is_same_v<std::decay_t<F>, inline_job>)
         explicit inline_job(F&& f) {
-            using T = std::decay_t<F>;
-            if constexpr (sizeof(T) <= storage_size && alignof(T) <= alignof(std::max_align_t) &&
-                          std::is_nothrow_move_constructible_v<T>) {
-                std::construct_at(reinterpret_cast<T*>(storage_), std::forward<F>(f));
-                ops_ = local_ops<T>();
+            using callable_type = std::decay_t<F>;
+            if constexpr (sizeof(callable_type) <= storage_size &&
+                          alignof(callable_type) <= alignof(std::max_align_t) &&
+                          std::is_nothrow_move_constructible_v<callable_type>) {
+                std::construct_at(reinterpret_cast<callable_type*>(storage_), std::forward<F>(f));
+                ops_ = local_ops<callable_type>();
             } else {
-                std::construct_at(reinterpret_cast<T**>(storage_), new T(std::forward<F>(f)));
-                ops_ = heap_ops<T>();
+                std::construct_at(reinterpret_cast<callable_type**>(storage_), new callable_type(std::forward<F>(f)));
+                ops_ = heap_ops<callable_type>();
             }
         }
         inline_job(const inline_job&) = delete;
@@ -82,7 +83,8 @@ namespace conduit::detail {
             return &table;
         }
         void move_from(inline_job& other) noexcept {
-            if ((ops_ = std::exchange(other.ops_, nullptr)))
+            ops_ = std::exchange(other.ops_, nullptr);
+            if (ops_)
                 ops_->move(storage_, other.storage_);
         }
         alignas(std::max_align_t) std::byte storage_[storage_size];

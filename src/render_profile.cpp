@@ -707,7 +707,7 @@ namespace conduit {
                  !can_upscale ? "no upscaler for this gpu and api"
                  : p.render_scale < 1.0f
                      ? std::string("the output has more pixels than this gpu shades comfortably: render at ") +
-                           std::to_string(static_cast<int>(p.render_scale * 100.0f + 0.5f)) + "% and upscale with " +
+                           std::to_string(std::lround(p.render_scale * 100.0f)) + "% and upscale with " +
                            upscaler_name(p.upscalers.front())
                      : "the gpu shades this resolution natively"});
         } else if (p.tier <= tier::low && can_upscale) {
