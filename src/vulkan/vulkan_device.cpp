@@ -2024,7 +2024,7 @@ namespace conduit::vk {
         if (r != VK_SUCCESS) {
             report_error("queue submit failed (" + std::to_string(r) + ")");
             if (r == VK_ERROR_DEVICE_LOST) {
-              lost_ = true;
+                lost_ = true;
             }
             return;
         }
@@ -2035,13 +2035,12 @@ namespace conduit::vk {
         VkSemaphore acquire = pending_acquire_.exchange(VK_NULL_HANDLE);
         const VkResult r = queue_submit(queues_[0], {}, {}, {}, acquire, render_done);
         if (r != VK_SUCCESS) {
-          report_error("present submit failed");
-          if (r == VK_ERROR_DEVICE_LOST) {
-            lost_ = true;
-          }
+            report_error("present submit failed");
+            if (r == VK_ERROR_DEVICE_LOST) {
+                lost_ = true;
+            }
         }
-    
-     }
+    }
 
     // One submission, whatever the driver offers: synchronization2 plus timeline semaphores (Vulkan 1.3, the fast
     // path), timeline semaphores with classic submits, or on Vulkan 1.1 drivers without them a VkFence per submit
@@ -2575,8 +2574,8 @@ namespace conduit::vk {
             for (int attempt = 0; attempt < 12 && !ok; attempt++)
                 ok = timeline_wait(*queues_[i].timeline, need[i], 10'000'000'000ull);
             if (!ok) {
-            report_error("frame wait did not complete");
-            lost_ = true;
+                report_error("frame wait did not complete");
+                lost_ = true;
             }
         }
         reset_slot(slot_);
