@@ -4,11 +4,17 @@
 @interface ControlledLayer : CAMetalLayer
 @property(nonatomic, strong) dispatch_semaphore_t entered;
 @property(nonatomic, strong) dispatch_semaphore_t releaseDrawable;
+@property(nonatomic, strong) dispatch_semaphore_t presented;
 @property(nonatomic, strong) id<MTLTexture> texture;
 @property(nonatomic) CFTimeInterval presentedTime;
+@property(nonatomic) BOOL presentedOnMainThread;
 @end
 
 @implementation ControlledLayer
+- (void)present {
+    self.presentedOnMainThread = [NSThread isMainThread];
+    dispatch_semaphore_signal(self.presented);
+}
 - (void)addPresentedHandler:(MTLDrawablePresentedHandler)handler {
     handler((id<MTLDrawable>)self);
 }
@@ -22,6 +28,7 @@
 // Record the source selected for presentation without submitting to a display.
 @interface RecordingQueue : NSObject
 @property(nonatomic, strong) id<MTLTexture> copied;
+@property(nonatomic, copy) MTLCommandBufferHandler scheduled;
 @end
 
 @implementation RecordingQueue
@@ -44,7 +51,8 @@
 }
 - (void)endEncoding {
 }
-- (void)presentDrawable:(id<MTLDrawable>)drawable {
+- (void)addScheduledHandler:(MTLCommandBufferHandler)handler {
+    self.scheduled = handler;
 }
 - (void)commit {
 }
@@ -62,6 +70,7 @@ int main() {
             return 77;
         auto* layer = [ControlledLayer layer];
         layer.device = device;
+        layer.presented = dispatch_semaphore_create(0);
         layer.entered = dispatch_semaphore_create(0);
         layer.releaseDrawable = dispatch_semaphore_create(0);
         auto* desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:layer.pixelFormat
@@ -100,6 +109,22 @@ int main() {
             return 4;
         if (displayed != 1 || skipped != 1)
             return 7;
+        // Both the blit and direct paths must wait for Metal to schedule the
+        // buffer before handing the drawable to the window server.
+        const auto checkPresent = [&] {
+            auto handler = recorder.scheduled;
+            recorder.scheduled = nil;
+            if (!handler || dispatch_semaphore_wait(layer.presented, DISPATCH_TIME_NOW) == 0)
+                return false;
+            handler([recorder commandBuffer]);
+            return dispatch_semaphore_wait(layer.presented, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) == 0 &&
+                   !layer.presentedOnMainThread;
+        };
+        if (!checkPresent())
+            return 8;
+        mailbox.present([recorder commandBuffer], (id<MTLDrawable>)layer);
+        if (!checkPresent())
+            return 9;
         // A mode change or resize must detach the blocked worker immediately.
         mailbox.reset();
         dispatch_semaphore_signal(layer.releaseDrawable);

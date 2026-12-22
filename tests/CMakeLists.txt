@@ -4,6 +4,16 @@ function(conduit_test name)
     target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src")
 endfunction()
 
+if(CONDUIT_METAL AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_executable(metal_mailbox_test metal_mailbox_test.mm)
+    set_source_files_properties(metal_mailbox_test.mm PROPERTIES
+        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+    target_include_directories(metal_mailbox_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(metal_mailbox_test PRIVATE conduit::conduit)
+    add_test(NAME metal_mailbox_test COMMAND metal_mailbox_test)
+    set_tests_properties(metal_mailbox_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 10)
+endif()
+
 conduit_test(color_mip_policy_test)
 add_test(NAME color_mip_policy_test COMMAND color_mip_policy_test)
 
@@ -268,15 +278,3 @@ foreach(id IN LISTS gpu_test_apis)
         set_tests_properties(gpu_selftest_${id} PROPERTIES ENVIRONMENT "CONDUIT_REQUIRE_NATIVE_GPU=1")
     endif()
 endforeach()
-
-
-
-if(CONDUIT_METAL AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    add_executable(metal_mailbox_test metal_mailbox_test.mm)
-    set_source_files_properties(metal_mailbox_test.mm PROPERTIES
-        LANGUAGE CXX COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    target_include_directories(metal_mailbox_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(metal_mailbox_test PRIVATE conduit::conduit)
-    add_test(NAME metal_mailbox_test COMMAND metal_mailbox_test)
-    set_tests_properties(metal_mailbox_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 10)
-endif()
