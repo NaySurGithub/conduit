@@ -659,9 +659,6 @@ namespace conduit::d3d12 {
             return;
         }
         group_epochs_[set] = epoch;
-        if (device_.use_validator_)
-            validated_groups_[set].validate(group, device_.validator_,
-                                            [&] { return device_.validator_.expect_all(g->bound, "SetBindGroup"); });
         const uint32_t count = std::min<uint32_t>(static_cast<uint32_t>(offsets.size()), max_dynamic_offsets);
         if (groups_[set] == group && dynamic_counts_[set] == count &&
             std::equal(offsets.begin(), offsets.begin() + count, dynamic_offsets_[set].begin()))
@@ -800,6 +797,21 @@ namespace conduit::d3d12 {
     void cmd_list::flush_bindings() {
         if (!have_pipeline_)
             return;
+        // A barrier may transition resources between binding and dispatch (e.g. GPU culling).
+        if (device_.use_validator_) {
+            for (uint32_t i = 0; i < max_bind_groups; ++i) {
+                if (!(pipeline_.params.set_mask & (1u << i)) || !groups_[i])
+                    continue;
+                validated_groups_[i].validate(groups_[i], device_.validator_, [&] {
+                    const auto* group = device_.bind_groups_.get(groups_[i]);
+                    if (!group) {
+                        fail("draw or dispatch with a destroyed bind group");
+                        return false;
+                    }
+                    return device_.validator_.expect_all(group->bound, "Draw/Dispatch");
+                });
+            }
+        }
         if (invalid_) {
             invalid_ = false;
             if (pipeline_.pso) {
