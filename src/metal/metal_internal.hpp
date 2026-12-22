@@ -6,6 +6,7 @@
 
 #include <conduit/device.hpp>
 #include "common/counters.hpp"
+#include "common/group_entry_lookup.hpp"
 #include "common/handle_pool.hpp"
 #include "common/shader_reflect.hpp"
 #include "common/util.hpp"
@@ -113,9 +114,7 @@ namespace conduit::metal {
     struct bind_group {
         bind_layout_handle layout;
         std::vector<bind_group_entry> entries;
-        // binding number -> entry for the low bindings every layout uses, so binding a group rarely searches it
-        std::array<int8_t, 32> index_of;
-        bool indexed = false;
+        detail::group_entry_lookup lookup;
         // texture views resolved when the group is made. not retained: they are the texture's own or live in its
         // view cache, and a bind only trusts one while the texture is alive and its epoch still matches
         struct resolved_view {
@@ -124,14 +123,7 @@ namespace conduit::metal {
             texture_dim dim = texture_dim::tex2d;
         };
         std::vector<resolved_view> views;
-        const bind_group_entry* find(uint32_t binding) const {
-            if (indexed && binding < index_of.size())
-                return index_of[binding] >= 0 ? &entries[static_cast<size_t>(index_of[binding])] : nullptr;
-            for (const bind_group_entry& e : entries)
-                if (e.binding == binding && e.array_index == 0)
-                    return &e;
-            return nullptr;
-        }
+        const bind_group_entry* find(uint32_t binding) const { return lookup.find(entries, binding); }
     };
 
     struct pipeline_layout {

@@ -181,12 +181,7 @@ namespace conduit::gles {
         bind_group g;
         g.layout = desc.layout;
         g.entries.assign(desc.entries.begin(), desc.entries.end());
-        uint32_t highest = 0;
-        for (const bind_group_entry& e : g.entries)
-            highest = std::max(highest, e.binding + 1);
-        g.by_binding.assign(highest, -1);
-        for (size_t i = 0; i < g.entries.size(); i++)
-            g.by_binding[g.entries[i].binding] = static_cast<int32_t>(i);
+        g.lookup.assign(g.entries);
         return bind_groups_.alloc(std::move(g));
     }
 
