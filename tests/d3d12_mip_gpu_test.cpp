@@ -14,7 +14,7 @@ static bool check(device& dev, format fmt, bool depth) {
     td.width = td.height = 8;
     td.mips = 4;
     td.format = fmt;
-    const auto targetState = depth ? state::depth_write : state::color_target;
+    const auto target_state = depth ? state::depth_write : state::color_target;
     td.usage = texture_usage::sampled | texture_usage::copy_src | texture_usage::copy_dst |
                (depth ? texture_usage::depth_target : texture_usage::color_target);
     const auto tex = dev.create_texture(td);
@@ -31,7 +31,7 @@ static bool check(device& dev, format fmt, bool depth) {
     if (!list)
         return false;
     list->barrier(texture_barrier{tex, state::undefined, state::copy_dst, {}});
-    list->barrier(texture_barrier{tex, state::copy_dst, targetState, {0, 1, 0, 1}});
+    list->barrier(texture_barrier{tex, state::copy_dst, target_state, {0, 1, 0, 1}});
     rendering_desc rd;
     if (depth) {
         rd.depth.texture = tex;
@@ -45,7 +45,7 @@ static bool check(device& dev, format fmt, bool depth) {
     }
     list->begin_rendering(rd);
     list->end_rendering();
-    list->barrier(texture_barrier{tex, targetState, state::copy_dst, {0, 1, 0, 1}});
+    list->barrier(texture_barrier{tex, target_state, state::copy_dst, {0, 1, 0, 1}});
     const bool generated = list->generate_mips(tex);
     if (generated) {
         list->barrier(texture_barrier{tex, state::copy_dst, state::copy_src, {3, 1, 0, 1}});

@@ -33,8 +33,8 @@ int main() {
     CHECK(!sampled_texture_table::supported(caps, 64));
     caps.features.nonuniform_sampled_textures = true;
     CHECK(sampled_texture_table::supported(caps, 64));
-    const auto layoutEntry = table.layout_entry(0, shader_stage::compute);
-    const auto layout = dev->create_bind_layout({std::span(&layoutEntry, 1)});
+    const auto layout_entry = table.layout_entry(0, shader_stage::compute);
+    const auto layout = dev->create_bind_layout({std::span(&layout_entry, 1)});
     std::array<sampled_texture_table::id, 64> keys{};
     std::array<texture_handle, 64> expected;
     expected.fill(textures[0]);
@@ -84,8 +84,8 @@ int main() {
     CHECK(repeated.append_entries(*dev, 0, snapshot));
     dev->destroy(textures[1]);
     dev->wait_idle();
-    const auto repeatedSize = snapshot.size();
-    CHECK(!repeated.append_entries(*dev, 0, snapshot) && snapshot.size() == repeatedSize);
+    const auto repeated_size = snapshot.size();
+    CHECK(!repeated.append_entries(*dev, 0, snapshot) && snapshot.size() == repeated_size);
     // A dangling texture must not produce a partially populated native table.
     dev->destroy(group);
     dev->destroy(textures[0]);

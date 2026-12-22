@@ -138,8 +138,7 @@ int main() {
         counters.count_submit();
     }
     std::printf("counter_ms %.3f checksum %llu\n", millis(t),
-                static_cast<unsigned long long>(counters.draws.load() + counters.dispatches.load() +
-                                                counters.indirect.load() + counters.barriers.load() +
-                                                counters.pipeline_binds.load() + counters.group_binds.load() +
-                                                counters.submits.load()));
+                static_cast<unsigned long long>(counters.draws.load()) + counters.dispatches.load() +
+                    counters.indirect.load() + counters.barriers.load() + counters.pipeline_binds.load() +
+                    counters.group_binds.load() + counters.submits.load());
 }

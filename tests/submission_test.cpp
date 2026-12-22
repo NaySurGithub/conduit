@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <cstring>
 #include <fstream>
 #include <random>
@@ -280,24 +281,24 @@ static void test_parallel(device& dev) {
     // Short batches may finish before a worker wakes. Immediately start
     // another epoch and verify that late workers cannot touch old job data.
     const auto shared = make_buffer(dev, 16, buffer_usage::copy_dst, memory_class::readback);
-    std::array<context, 3> shortCtx{};
-    std::array<recording_job, 3> shortJobs{};
-    for (size_t i = 0; i < shortJobs.size(); ++i) {
-        shortCtx[i] = {shared, 0, &seen, {}};
-        shortJobs[i] = {[](command_list& cl, void* ptr) noexcept {
-                            auto& c = *static_cast<context*>(ptr);
-                            cl.fill_buffer(c.buffer, 0, 16, c.value);
-                            c.seen->fetch_add(1, std::memory_order_relaxed);
-                        },
-                        &shortCtx[i]};
+    std::array<context, 3> short_ctx{};
+    std::array<recording_job, 3> short_jobs{};
+    for (size_t i = 0; i < short_jobs.size(); ++i) {
+        short_ctx[i] = {shared, 0, &seen, {}};
+        short_jobs[i] = {[](command_list& cl, void* ptr) noexcept {
+                             auto& c = *static_cast<context*>(ptr);
+                             cl.fill_buffer(c.buffer, 0, 16, c.value);
+                             c.seen->fetch_add(1, std::memory_order_relaxed);
+                         },
+                         &short_ctx[i]};
     }
     for (uint32_t round = 0; round < 2000; ++round) {
         const size_t count = 2 + round % 2;
         const auto before = seen.load();
         for (size_t i = 0; i < count; ++i)
-            shortCtx[i].value = round * 4 + static_cast<uint32_t>(i);
+            short_ctx[i].value = round * 4 + static_cast<uint32_t>(i);
         dev.begin_frame();
-        const auto lists = recorder.record(dev, queue_type::graphics, std::span(shortJobs).first(count), true);
+        const auto lists = recorder.record(dev, queue_type::graphics, std::span(short_jobs).first(count), true);
         CHECK(lists.size() == count);
         for (auto* list : lists)
             CHECK(list != nullptr);
@@ -306,7 +307,7 @@ static void test_parallel(device& dev) {
         CHECK(seen.load() == before + count);
         uint32_t value = UINT32_MAX;
         std::memcpy(&value, dev.map(shared), 4);
-        CHECK(value == shortCtx[count - 1].value);
+        CHECK(value == short_ctx[count - 1].value);
     }
     dev.destroy(shared);
     CHECK(null_device_take_errors(dev).empty());
@@ -352,7 +353,7 @@ static void test_cache() {
     std::filesystem::remove(path);
 }
 
-int main() {
+int main() try {
     test_ranges();
     test_cache();
     auto instance = create_instance(api::none);
@@ -364,4 +365,10 @@ int main() {
     test_parallel(*dev);
     std::printf("submission regressions: %d failures\n", failures);
     return failures ? 1 : 0;
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "Unexpected exception: %s\n", error.what());
+    return 1;
+} catch (...) {
+    std::fputs("Unexpected non-standard exception\n", stderr);
+    return 1;
 }
