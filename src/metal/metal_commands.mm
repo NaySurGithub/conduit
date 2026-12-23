@@ -1,5 +1,6 @@
 #include <conduit/submission.hpp>
 #include "metal/metal_internal.hpp"
+#include "common/color_mip_policy.hpp"
 #include "common/fill_range.hpp"
 
 #include <algorithm>
@@ -244,6 +245,15 @@ namespace conduit::metal {
                    destinationLevel:r.dst_mip
                   destinationOrigin:origin(r.dst_x, r.dst_y, 0)];
         }
+    }
+
+    bool cmd_list::generate_mips(texture_handle h) {
+        const texture* t = device_.textures_.get(h);
+        if (!t || render_ || queue_ != queue_type::graphics ||
+            !detail::can_generate_color_mips(t->desc, device_.caps().format_support(t->desc.format)))
+            return false;
+        [blit() generateMipmapsForTexture:t->native];
+        return true;
     }
 
     void cmd_list::fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) {

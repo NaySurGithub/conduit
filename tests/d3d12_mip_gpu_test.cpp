@@ -66,6 +66,10 @@ static bool check(device& dev, format fmt, bool depth) {
             float value;
             std::memcpy(&value, bytes, sizeof(value));
             ok = std::abs(value - 0.375f) < 0.0001f;
+        } else if (fmt == format::r11g11b10_float) {
+            uint32_t value;
+            std::memcpy(&value, bytes, sizeof(value));
+            ok = value == (0x340u | 0x380u << 11 | 0x1D0u << 22);
         } else {
             ok = std::abs(int(bytes[0]) - 64) <= 1 && std::abs(int(bytes[1]) - 128) <= 1 &&
                  std::abs(int(bytes[2]) - 191) <= 1 && bytes[3] == 255;
@@ -97,7 +101,8 @@ int main(int argc, char** argv) {
         return strict ? 1 : 77;
     auto dev = inst->create_device(opts);
     if (!dev || !check(*dev, format::rgba8_unorm, false) ||
-        (backend == api::d3d12 && !check(*dev, format::d32_float, true))) {
+        (backend == api::d3d12 && !check(*dev, format::d32_float, true)) ||
+        (backend == api::metal && !check(*dev, format::r11g11b10_float, false))) {
         std::fprintf(stderr, "Native mip generation/readback failed: %s\n",
                      dev ? dev->debug_report().c_str() : "no device");
         return 1;
