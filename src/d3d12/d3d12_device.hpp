@@ -1,5 +1,6 @@
 #pragma once
 #include <conduit/device.hpp>
+#include "d3d12/mip_views.hpp"
 #include "common/command_state.hpp"
 #include "common/binding_lookup.hpp"
 #include "common/counters.hpp"
@@ -135,6 +136,7 @@ namespace conduit::d3d12 {
         DXGI_FORMAT dsv_format = DXGI_FORMAT_UNKNOWN;
         uint32_t planes = 1;
         uint32_t default_srv = UINT32_MAX;
+        uint32_t mip_offset = mip_views::invalid;
         uint32_t mips = 1;
         uint32_t layers = 1;
         bool external = false;
@@ -546,6 +548,12 @@ namespace conduit::d3d12 {
         cpu_descriptor_pool rtv_pool_, dsv_pool_, srv_pool_, buffer_view_pool_;
         range_heap resource_heap_, sampler_heap_;
         std::mutex view_mutex_;
+        D3D12_CPU_DESCRIPTOR_HANDLE render_view_locked(texture_rec& tex, uint32_t mip, uint32_t layer, bool depth,
+                                                       bool read_only);
+        mip_views mip_views_;
+        std::array<D3D12_CPU_DESCRIPTOR_HANDLE, mip_views::capacity> mip_targets_{};
+        uint32_t mip_base_ = 0;
+        bool mip_descriptors(texture_rec& texture, uint32_t& base);
 
         friend class cmd_list;
 

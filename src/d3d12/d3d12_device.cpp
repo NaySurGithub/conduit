@@ -335,8 +335,13 @@ namespace conduit::d3d12 {
 
     D3D12_CPU_DESCRIPTOR_HANDLE device::render_view(texture_rec& tex, uint32_t mip, uint32_t layer, bool depth,
                                                     bool read_only) {
-        const uint64_t key = mip | (static_cast<uint64_t>(layer) << 8) | (read_only ? 1ull << 41 : 0);
         std::lock_guard lock(view_mutex_);
+        return render_view_locked(tex, mip, layer, depth, read_only);
+    }
+
+    D3D12_CPU_DESCRIPTOR_HANDLE device::render_view_locked(texture_rec& tex, uint32_t mip, uint32_t layer, bool depth,
+                                                           bool read_only) {
+        const uint64_t key = mip | (static_cast<uint64_t>(layer) << 8) | (read_only ? 1ull << 41 : 0);
         auto& map = depth ? tex.views.dsv : tex.views.rtv;
         auto it = map.find(key);
         if (it != map.end())
@@ -1383,6 +1388,10 @@ namespace conduit::d3d12 {
                 dsv_pool_.free(v);
             if (rec.default_srv != UINT32_MAX)
                 srv_pool_.free(rec.default_srv);
+            if (rec.mip_offset != mip_views::invalid) {
+                std::lock_guard lock(view_mutex_);
+                mip_views_.release(rec.mip_offset);
+            }
             rec = texture_rec{};
         });
     }

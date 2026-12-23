@@ -313,8 +313,9 @@ namespace conduit::d3d12 {
         const uint32_t ring = ring_per_slot_ * options_.frames_in_flight;
         if (!rtv_pool_.init(device_.get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2048) ||
             !dsv_pool_.init(device_.get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 512) ||
-            !resource_heap_.init(device_.get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 400000 + ring) ||
-            !resource_heap_.alloc(ring, ring_base_) ||
+            !resource_heap_.init(device_.get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                                 400000 + ring + mip_views::capacity) ||
+            !resource_heap_.alloc(mip_views::capacity, mip_base_) || !resource_heap_.alloc(ring, ring_base_) ||
             !sampler_heap_.init(device_.get(), D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 2048)) {
             error = "descriptor heap creation failed";
             return false;

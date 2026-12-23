@@ -29,6 +29,17 @@ static bool check(device& dev, format fmt, bool depth, uint32_t width = 8, uint3
     const auto readback = dev.create_buffer(bd);
     if (!tex || !readback)
         return false;
+    texture_handle scene_depth{};
+    if (direct && depth) {
+        auto scene = td;
+        scene.mips = 1;
+        scene_depth = dev.create_texture(scene);
+        if (!scene_depth) {
+            dev.destroy(tex);
+            dev.destroy(readback);
+            return false;
+        }
+    }
     dev.begin_frame();
     auto* list = dev.acquire_command_list(queue_type::graphics);
     if (!list)
@@ -46,13 +57,40 @@ static bool check(device& dev, format fmt, bool depth, uint32_t width = 8, uint3
         rd.colors[0].load = load_op::clear;
         rd.colors[0].clear = {0.25f, 0.5f, 0.75f, 1.0f};
     }
-    list->begin_rendering(rd);
-    list->end_rendering();
-    if (direct)
+    bool generated = true;
+    if (direct) {
+        // Populate cached views with different contents so stale levels fail readback.
+        auto first = rd;
+        first.depth.clear_depth = 0.875f;
+        first.colors[0].clear = {1.0f, 0.0f, 0.0f, 1.0f};
+        list->begin_rendering(first);
+        list->end_rendering();
         list->barrier(texture_barrier{tex, state::copy_dst, target_state, {1, last, 0, 1}});
-    else
-        list->barrier(texture_barrier{tex, target_state, state::copy_dst, {0, 1, 0, 1}});
-    const bool generated = direct ? list->generate_sampled_mips(tex, target_state) : list->generate_mips(tex);
+        generated = list->generate_sampled_mips(tex, target_state);
+        if (generated)
+            list->barrier(texture_barrier{tex, state::shader_read, target_state, {}});
+    }
+    if (generated) {
+        if (scene_depth) {
+            list->barrier(texture_barrier{scene_depth, state::undefined, target_state, {}});
+            rd.depth.texture = scene_depth;
+        }
+        list->begin_rendering(rd);
+        list->end_rendering();
+        if (scene_depth) {
+            // Match a full-resolution Java depth snapshot before rebuilding its mip chain.
+            list->barrier(texture_barrier{scene_depth, target_state, state::copy_src, {}});
+            list->barrier(texture_barrier{tex, target_state, state::copy_dst, {0, 1, 0, 1}});
+            texture_copy region{};
+            region.width = width;
+            region.height = height;
+            list->copy_texture(tex, scene_depth, std::span(&region, 1));
+            list->barrier(texture_barrier{tex, state::copy_dst, target_state, {0, 1, 0, 1}});
+        }
+        if (!direct)
+            list->barrier(texture_barrier{tex, target_state, state::copy_dst, {0, 1, 0, 1}});
+        generated = direct ? list->generate_sampled_mips(tex, target_state) : list->generate_mips(tex);
+    }
     if (generated) {
         list->barrier(
             texture_barrier{tex, direct ? state::shader_read : state::copy_dst, state::copy_src, {last, 1, 0, 1}});
@@ -82,6 +120,8 @@ static bool check(device& dev, format fmt, bool depth, uint32_t width = 8, uint3
                  std::abs(int(bytes[2]) - 191) <= 1 && bytes[3] == 255;
         }
     }
+    if (scene_depth)
+        dev.destroy(scene_depth);
     dev.destroy(tex);
     dev.destroy(readback);
     return ok;

@@ -10,6 +10,13 @@ namespace conduit::detail {
         state final = state::copy_dst;
     };
 
+    // Only the initial destination range is overwritten by the blits. The
+    // final transition to copy_dst in a legacy chain must preserve its data.
+    constexpr bool overwritten_mips(const texture_barrier& b, uint32_t levels) {
+        return levels > 1 && b.after == state::copy_dst && b.range.base_mip == 1 && b.range.mip_count == levels - 1 &&
+               b.range.base_layer == 0 && b.range.layer_count == 1;
+    }
+
     // Every output is read by the next pass. The last level is the only
     // subresource still in the write state when the chain finishes.
     template <class Barrier, class Generate>
@@ -30,7 +37,11 @@ namespace conduit::detail {
         };
         for (uint32_t i = 1; i < levels; ++i) {
             transition(i - 1, 1, i == 1 ? states.initial : states.write, states.read);
-            transition(i, 1, states.initial, states.write);
+            // Vulkan can prepare every blit destination with one subresource range.
+            if (states.write != state::copy_dst)
+                transition(i, 1, states.initial, states.write);
+            else if (i == 1)
+                transition(1, levels - 1, states.initial, states.write);
             flush();
             generate(i);
         }

@@ -232,6 +232,7 @@ endif()
 set(shader_out "${CMAKE_CURRENT_BINARY_DIR}/gpu_shaders")
 set(shader_files)
 foreach(entry "raster.slang;vsMain;vertex;raster.vs" "raster.slang;fsMain;fragment;raster.fs" "cull.slang;csMain;compute;cull.cs"
+              "storage_order.slang;csMain;compute;storage_order.cs"
               "descriptor_table.slang;csMain;compute;descriptor_table.cs")
     list(GET entry 0 file)
     list(GET entry 1 entry_name)

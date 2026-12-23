@@ -258,6 +258,8 @@ namespace conduit::vk {
         const list_counters& counters() const { return counters_; }
 
     private:
+        void record_barriers(std::span<const texture_barrier> textures, std::span<const buffer_barrier> buffers,
+                             uint32_t blit_levels);
         bool record_mips(texture_handle texture, state initial, state final);
         void flush_bindings();
         void fail(const std::string& message);

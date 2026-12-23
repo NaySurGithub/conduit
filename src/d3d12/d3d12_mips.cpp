@@ -166,6 +166,34 @@ float depthMain(Varying v) : SV_Depth {
         return result;
     }
 
+    bool device::mip_descriptors(texture_rec& texture, uint32_t& descriptors) {
+        const uint32_t count = texture.mips - 1;
+        std::lock_guard lock(view_mutex_);
+        if (texture.mip_offset != mip_views::invalid) {
+            descriptors = mip_base_ + texture.mip_offset;
+            return true;
+        }
+        if (!texture.external)
+            texture.mip_offset = mip_views_.acquire(count);
+        if (texture.mip_offset != mip_views::invalid)
+            descriptors = mip_base_ + texture.mip_offset;
+        else if (!ring_alloc(slot_, count, descriptors))
+            return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+            srv.Format = texture.view_format;
+            srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.Texture2D.MostDetailedMip = i;
+            srv.Texture2D.MipLevels = 1;
+            device_->CreateShaderResourceView(texture.resource.get(), &srv, resource_heap_.cpu(descriptors + i));
+            if (texture.mip_offset != mip_views::invalid)
+                mip_targets_[texture.mip_offset + i] =
+                    render_view_locked(texture, i + 1, 0, is_depth_format(texture.desc.format), false);
+        }
+        return true;
+    }
+
     bool cmd_list::generate_mips(texture_handle h) {
         return record_mips(h, state::copy_dst, state::copy_dst);
     }
@@ -189,30 +217,22 @@ float depthMain(Varying v) : SV_Depth {
             return false;
         auto* pso = device_.mip_pipeline(t->desc.format);
         uint32_t descriptors = 0;
-        // Allocate all descriptors before recording anything. The frame ring
-        // retains their contents until the submitted GPU frame completes.
-        if (!pso || !device_.in_frame_ || !device_.ring_alloc(device_.slot_, t->mips - 1, descriptors))
+        if (!pso || !device_.in_frame_ || !device_.mip_descriptors(*t, descriptors))
             return false;
         ID3D12DescriptorHeap* heaps[] = {device_.resource_heap_.heap(), device_.sampler_heap_.heap()};
         list_->SetDescriptorHeaps(2, heaps);
         list_->SetGraphicsRootSignature(device_.mip_root_.get());
         list_->SetPipelineState(pso);
         list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        const auto offset = descriptors - device_.mip_base_;
+        const auto* targets = offset < mip_views::capacity ? device_.mip_targets_.data() + offset : nullptr;
         const state target = depth ? state::depth_write : state::color_target;
         detail::record_mip_chain(
             h, t->mips,
             {final == state::shader_read ? state::shader_read : state::shader_read_fragment, target, initial, final},
             [&](std::span<const texture_barrier> transitions) { barrier(transitions, {}); },
             [&](uint32_t i) {
-                D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-                srv.Format = t->view_format;
-                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-                srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                srv.Texture2D.MostDetailedMip = i - 1;
-                srv.Texture2D.MipLevels = 1;
-                device_.device_->CreateShaderResourceView(t->resource.get(), &srv,
-                                                          device_.resource_heap_.cpu(descriptors + i - 1));
-                const auto view = device_.render_view(*t, i, 0, depth);
+                const auto view = targets ? targets[i - 1] : device_.render_view(*t, i, 0, depth);
                 if (depth)
                     list_->OMSetRenderTargets(0, nullptr, FALSE, &view);
                 else

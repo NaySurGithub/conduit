@@ -72,6 +72,72 @@ static shader_handle make_shader(device& dev, const char* file, shader_stage sta
     return dev.create_shader(sd);
 }
 
+static void test_storage_order(device& dev) {
+    constexpr uint32_t width = 256;
+    constexpr uint32_t passes = 8;
+    const uint32_t pitch = (std::max)(width * 4u, dev.caps().limits.copy_row_pitch_alignment);
+    texture_desc td{};
+    td.format = format::r32_uint;
+    td.width = width;
+    td.usage = texture_usage::storage | texture_usage::copy_src | texture_usage::copy_dst;
+    const auto image = dev.create_texture(td);
+    const auto upload = make_buffer(dev, pitch, buffer_usage::copy_src, memory_class::upload, "storage input");
+    const auto readback = make_buffer(dev, pitch, buffer_usage::copy_dst, memory_class::readback, "storage result");
+    const auto shader = make_shader(dev, "storage_order.cs.spv", shader_stage::compute);
+    const bind_layout_entry slot{0, binding_type::storage_texture_rw, shader_stage::compute};
+    const auto layout = dev.create_bind_layout({std::span(&slot, 1)});
+    pipeline_layout_desc pd{};
+    pd.sets[0] = layout;
+    const auto pipeline_layout = dev.create_pipeline_layout(pd);
+    const auto pipeline = dev.create_compute_pipeline({shader, pipeline_layout});
+    bind_group_entry entry{};
+    entry.texture.texture = image;
+    entry.texture.range.mip_count = 1;
+    const auto group = dev.create_bind_group({layout, std::span(&entry, 1)});
+    auto* input = reinterpret_cast<uint32_t*>(dev.map(upload));
+    CHECK(image && group && pipeline && input && readback);
+    if (image && group && pipeline && input && readback) {
+        for (uint32_t i = 0; i < width; ++i)
+            input[i] = i;
+        dev.flush(upload, 0, pitch);
+        auto* list = dev.acquire_command_list(queue_type::graphics);
+        buffer_texture_copy copy{};
+        copy.buffer_row_pitch = pitch;
+        copy.width = width;
+        copy.height = 1;
+        list->barrier(texture_barrier{image, state::undefined, state::copy_dst});
+        list->copy_buffer_to_texture(image, upload, std::span(&copy, 1));
+        list->set_pipeline(pipeline);
+        list->set_bind_group(0, group, {});
+        for (uint32_t i = 0; i < passes; ++i) {
+            list->barrier(texture_barrier{image, i ? state::shader_write : state::copy_dst, state::shader_write});
+            list->dispatch(width / 64, 1, 1);
+        }
+        list->barrier(texture_barrier{image, state::shader_write, state::copy_src});
+        list->copy_texture_to_buffer(readback, image, std::span(&copy, 1));
+        dev.submit(queue_type::graphics, list);
+        dev.wait_idle();
+        dev.invalidate(readback, 0, pitch);
+        const auto* result = reinterpret_cast<const uint32_t*>(dev.map(readback));
+        CHECK(result);
+        for (uint32_t i = 0; result && i < width; ++i) {
+            uint32_t expected = i;
+            for (uint32_t pass = 0; pass < passes; ++pass)
+                expected = expected * 3 + 1;
+            CHECK(result[i] == expected);
+        }
+    }
+    dev.destroy(group);
+    dev.destroy(pipeline);
+    dev.destroy(pipeline_layout);
+    dev.destroy(layout);
+    dev.destroy(shader);
+    dev.destroy(image);
+    dev.destroy(upload);
+    dev.destroy(readback);
+    expect_no_errors(dev, "storage order");
+}
+
 static void test_buffer_round_trip(device& dev) {
     buffer_handle up = make_buffer(dev, 1024, buffer_usage::copy_src, memory_class::upload, "up");
     buffer_handle mid =
@@ -881,6 +947,7 @@ int main(int argc, char** argv) {
 
     test_buffer_round_trip(*dev);
     test_fill_and_fences(*dev);
+    test_storage_order(*dev);
     test_raster(*dev);
     test_fused_pixels(*dev);
     test_descriptor_table(*dev, false);

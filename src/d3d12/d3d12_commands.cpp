@@ -22,6 +22,13 @@ namespace conduit::d3d12 {
             return b;
         }
 
+        D3D12_RESOURCE_BARRIER storage_barrier(ID3D12Resource* resource) {
+            D3D12_RESOURCE_BARRIER b{};
+            b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            b.UAV.pResource = resource;
+            return b;
+        }
+
         void transition_texture(std::vector<D3D12_RESOURCE_BARRIER>& out, texture_rec& t, const subresource_range& r,
                                 D3D12_RESOURCE_STATES after) {
             if (t.simultaneous || t.states.is_uniform(after))
@@ -152,6 +159,10 @@ namespace conduit::d3d12 {
             if (device_.use_validator_ && (tb.src_queue == tb.dst_queue || queue_ == tb.src_queue))
                 device_.validator_.barrier(tb);
             const bool handoff = tb.src_queue != tb.dst_queue;
+            if (!handoff && tb.before == state::shader_write && tb.after == state::shader_write) {
+                out.push_back(storage_barrier(tex->resource.get()));
+                continue;
+            }
             // queue handoff goes through common: the releasing list parks the resource there, the acquiring one moves it on
             const D3D12_RESOURCE_STATES target =
                 handoff && queue_ == tb.src_queue ? D3D12_RESOURCE_STATE_COMMON : to_states(tb.after, queue_);
@@ -205,21 +216,15 @@ namespace conduit::d3d12 {
     void cmd_list::uav_barriers(std::span<const texture_handle> textures, std::span<const buffer_handle> buffers) {
         auto& batch = barrier_scratch_;
         batch.clear();
-        const auto append = [&](ID3D12Resource* resource) {
-            D3D12_RESOURCE_BARRIER b{};
-            b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-            b.UAV.pResource = resource;
-            batch.push_back(b);
-        };
         for (auto handle : textures) {
             if (auto* texture = device_.textures_.get(handle))
-                append(texture->resource.get());
+                batch.push_back(storage_barrier(texture->resource.get()));
             else
                 fail("UavBarrier: unknown texture");
         }
         for (auto handle : buffers) {
             if (auto* buffer = device_.buffers_.get(handle))
-                append(buffer->resource.get());
+                batch.push_back(storage_barrier(buffer->resource.get()));
             else
                 fail("UavBarrier: unknown buffer");
         }
@@ -355,7 +360,11 @@ namespace conduit::d3d12 {
             sl.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
             sl.SubresourceIndex = subresource_index(r.src_mip, r.src_layer, 0, s->mips, s->layers);
             const D3D12_BOX box{r.src_x, r.src_y, 0, r.src_x + r.width, r.src_y + r.height, 1};
-            list_->CopyTextureRegion(&dl, r.dst_x, r.dst_y, 0, &sl, &box);
+            // A depth copy requires the entire source subresource and a null box.
+            const bool whole = s->desc.dim == texture_dim::tex2d && !r.src_x && !r.src_y &&
+                               r.width == mip_extent(s->desc.width, r.src_mip) &&
+                               r.height == mip_extent(s->desc.height, r.src_mip);
+            list_->CopyTextureRegion(&dl, r.dst_x, r.dst_y, 0, &sl, whole ? nullptr : &box);
         }
     }
 
@@ -494,6 +503,11 @@ namespace conduit::d3d12 {
                         flags |= D3D12_CLEAR_FLAG_STENCIL;
                     list_->ClearDepthStencilView(dsv, flags, a.clear_depth, a.clear_stencil, 0, nullptr);
                 }
+                if (!a.read_only && a.load == load_op::dont_care && !t->external && !t->simultaneous &&
+                    t->desc.format == format::d32_float && t->desc.dim == texture_dim::tex2d && t->mips == 1 &&
+                    t->layers == 1 && t->desc.samples == 1 && !a.mip && !a.layer &&
+                    t->states.is_uniform(D3D12_RESOURCE_STATE_DEPTH_WRITE))
+                    list_->DiscardResource(t->resource.get(), nullptr);
                 depth_format_ = t->desc.format;
                 if (!target_width_) {
                     target_width_ = mip_extent(t->desc.width, a.mip);

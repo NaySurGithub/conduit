@@ -213,6 +213,12 @@ namespace conduit {
     public:
         virtual ~command_list() = default;
 
+        // On these backends a shader_write -> shader_write texture barrier
+        // orders storage accesses in the same batch as layout transitions.
+        static constexpr bool supports_storage_transition(api backend) {
+            return backend == api::vulkan || backend == api::d3d12;
+        }
+
         virtual queue_type queue() const = 0;
 
         virtual void barrier(std::span<const texture_barrier> textures, std::span<const buffer_barrier> buffers) = 0;

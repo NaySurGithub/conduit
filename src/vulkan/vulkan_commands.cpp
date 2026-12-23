@@ -91,6 +91,11 @@ namespace conduit::vk {
     }
 
     void cmd_list::barrier(std::span<const texture_barrier> textures, std::span<const buffer_barrier> buffers) {
+        record_barriers(textures, buffers, 0);
+    }
+
+    void cmd_list::record_barriers(std::span<const texture_barrier> textures, std::span<const buffer_barrier> buffers,
+                                   uint32_t blit_levels) {
         if (in_rendering_)
             fail("barrier recorded inside a rendering pass");
         std::vector<VkImageMemoryBarrier2>& images = barrier_images_;
@@ -106,6 +111,14 @@ namespace conduit::vk {
             }
             if (device_.use_validator_ && (tb.src_queue == tb.dst_queue || queue_ == tb.src_queue))
                 device_.validator_.barrier(tb);
+            if (tb.src_queue == tb.dst_queue && tb.before == state::shader_write && tb.after == state::shader_write) {
+                auto dependency = storage_dependency(*tex);
+                const auto range = resolve_range(tb.range, tex->desc);
+                dependency.subresourceRange = {tex->aspect, range.base_mip, range.mip_count, range.base_layer,
+                                               range.layer_count};
+                images.push_back(dependency);
+                continue;
+            }
             const bool depth = (tex->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
             const state_use src = use_of(tb.before, queue_, depth, device_.caps_.features.tessellation_shaders,
                                          device_.caps_.features.geometry_shaders);
@@ -117,7 +130,9 @@ namespace conduit::vk {
             b.srcAccessMask = src.access;
             b.dstStageMask = dst.stages;
             b.dstAccessMask = dst.access;
-            b.oldLayout = src.layout;
+            // Retain the full dependency on earlier readers and writers, but
+            // let the driver discard the previous contents of overwritten levels.
+            b.oldLayout = detail::overwritten_mips(tb, blit_levels) ? VK_IMAGE_LAYOUT_UNDEFINED : src.layout;
             b.newLayout = dst.layout;
             b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             const uint32_t src_family = device_.queues_[static_cast<size_t>(tb.src_queue)].family;
@@ -400,7 +415,7 @@ namespace conduit::vk {
         const VkFilter filter = t->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
         detail::record_mip_chain(
             h, t->desc.mips, {state::copy_src, state::copy_dst, initial, final},
-            [&](std::span<const texture_barrier> transitions) { barrier(transitions, {}); },
+            [&](std::span<const texture_barrier> transitions) { record_barriers(transitions, {}, t->desc.mips); },
             [&](uint32_t i) {
                 if (device_.use_validator_)
                     device_.validator_.expect_texture(h, {i, 1, 0, 1}, state::copy_dst, "GenerateMips dst");
