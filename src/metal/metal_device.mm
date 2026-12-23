@@ -17,6 +17,10 @@ namespace conduit::metal {
                    f == format::rgba32_uint;
         }
 
+        bool is_float32_format(format f) {
+            return f == format::r32_float || f == format::rg32_float || f == format::rgba32_float;
+        }
+
         bool storage_capable(format f) {
             switch (f) {
             case format::r8_unorm:
@@ -155,6 +159,7 @@ namespace conduit::metal {
         f.texture_compression_bc = false;
 #endif
         const bool bc = f.texture_compression_bc;
+        const bool filters_float32 = device_.supports32BitFloatFiltering;
 
         for (uint32_t i = 1; i < static_cast<uint32_t>(format::count); i++) {
             const format fmt = static_cast<format>(i);
@@ -173,6 +178,8 @@ namespace conduit::metal {
                 const bool integer = is_integer_format(fmt);
                 if (!integer)
                     use = use | format_use::sampled_linear | format_use::blendable | format_use::msaa;
+                if (!integer && (filters_float32 || !is_float32_format(fmt)))
+                    use = use | format_use::mip_blit;
                 use = use | format_use::color_target;
                 if (storage_capable(fmt))
                     use = use | format_use::storage;
