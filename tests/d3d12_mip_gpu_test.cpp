@@ -1,18 +1,21 @@
 #include <conduit/device.hpp>
 #include <algorithm>
 #include <cmath>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 using namespace conduit;
 
-static bool check(device& dev, format fmt, bool depth) {
+static bool check(device& dev, format fmt, bool depth, uint32_t width = 8, uint32_t height = 8, bool direct = false) {
     if (!has(dev.caps().format_support(fmt), format_use::mip_blit))
         return false;
     texture_desc td;
-    td.width = td.height = 8;
-    td.mips = 4;
+    td.width = width;
+    td.height = height;
+    td.mips = std::bit_width(std::max(width, height));
+    const uint32_t last = td.mips - 1;
     td.format = fmt;
     const auto target_state = depth ? state::depth_write : state::color_target;
     td.usage = texture_usage::sampled | texture_usage::copy_src | texture_usage::copy_dst |
@@ -45,12 +48,16 @@ static bool check(device& dev, format fmt, bool depth) {
     }
     list->begin_rendering(rd);
     list->end_rendering();
-    list->barrier(texture_barrier{tex, target_state, state::copy_dst, {0, 1, 0, 1}});
-    const bool generated = list->generate_mips(tex);
+    if (direct)
+        list->barrier(texture_barrier{tex, state::copy_dst, target_state, {1, last, 0, 1}});
+    else
+        list->barrier(texture_barrier{tex, target_state, state::copy_dst, {0, 1, 0, 1}});
+    const bool generated = direct ? list->generate_sampled_mips(tex, target_state) : list->generate_mips(tex);
     if (generated) {
-        list->barrier(texture_barrier{tex, state::copy_dst, state::copy_src, {3, 1, 0, 1}});
+        list->barrier(
+            texture_barrier{tex, direct ? state::shader_read : state::copy_dst, state::copy_src, {last, 1, 0, 1}});
         buffer_texture_copy copy;
-        copy.mip = 3;
+        copy.mip = last;
         copy.width = copy.height = 1;
         copy.buffer_row_pitch = pitch;
         list->copy_texture_to_buffer(readback, tex, std::span(&copy, 1));
@@ -100,13 +107,19 @@ int main(int argc, char** argv) {
     if (!found)
         return strict ? 1 : 77;
     auto dev = inst->create_device(opts);
+    const bool windowsBackend = backend == api::vulkan || backend == api::d3d12;
+    const auto supported = [&](format fmt) {
+        return dev && has(dev->caps().format_support(fmt), format_use::mip_blit);
+    };
+    const bool testDepth = backend == api::d3d12 || (backend == api::vulkan && supported(format::d32_float));
+    const bool testPacked = backend == api::metal || (windowsBackend && supported(format::r11g11b10_float));
     if (!dev || !check(*dev, format::rgba8_unorm, false) ||
-        (backend == api::d3d12 && !check(*dev, format::d32_float, true)) ||
-        (backend == api::metal && !check(*dev, format::r11g11b10_float, false))) {
+        (windowsBackend && !check(*dev, format::rgba8_unorm, false, 127, 35, true)) ||
+        (testDepth && (!check(*dev, format::d32_float, true) || !check(*dev, format::d32_float, true, 33, 17, true))) ||
+        (testPacked && !check(*dev, format::r11g11b10_float, false))) {
         std::fprintf(stderr, "Native mip generation/readback failed: %s\n",
                      dev ? dev->debug_report().c_str() : "no device");
         return 1;
     }
-    std::puts(backend == api::d3d12 ? "Color and depth mip generation/readback passed"
-                                    : "Color mip generation/readback passed");
+    std::puts(testDepth ? "Color and depth mip generation/readback passed" : "Color mip generation/readback passed");
 }

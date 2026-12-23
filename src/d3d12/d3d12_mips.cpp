@@ -1,3 +1,4 @@
+#include "common/mip_chain.hpp"
 #include "d3d12/d3d12_device.hpp"
 #include "common/util.hpp"
 #include "d3d12/d3d12_convert.hpp"
@@ -166,6 +167,14 @@ float depthMain(Varying v) : SV_Depth {
     }
 
     bool cmd_list::generate_mips(texture_handle h) {
+        return record_mips(h, state::copy_dst, state::copy_dst);
+    }
+
+    bool cmd_list::generate_sampled_mips(texture_handle h, state initial) {
+        return record_mips(h, initial, state::shader_read);
+    }
+
+    bool cmd_list::record_mips(texture_handle h, state initial, state final) {
         auto* t = device_.textures_.get(h);
         if (!t || in_rendering_ || queue_ != queue_type::graphics || t->desc.samples != 1 ||
             t->desc.dim != texture_dim::tex2d || t->layers != 1 || t->simultaneous ||
@@ -174,7 +183,7 @@ float depthMain(Varying v) : SV_Depth {
             !has(device_.caps_.format_support(t->desc.format), format_use::mip_blit))
             return false;
         if (t->mips <= 1)
-            return true;
+            return initial == final;
         const bool depth = is_depth_format(t->desc.format);
         if (!has(t->desc.usage, depth ? texture_usage::depth_target : texture_usage::color_target))
             return false;
@@ -190,37 +199,33 @@ float depthMain(Varying v) : SV_Depth {
         list_->SetPipelineState(pso);
         list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         const state target = depth ? state::depth_write : state::color_target;
-        for (uint32_t i = 1; i < t->mips; ++i) {
-            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-            srv.Format = t->view_format;
-            srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            srv.Texture2D.MostDetailedMip = i - 1;
-            srv.Texture2D.MipLevels = 1;
-            device_.device_->CreateShaderResourceView(t->resource.get(), &srv,
-                                                      device_.resource_heap_.cpu(descriptors + i - 1));
-            const texture_barrier begin[] = {
-                {h, state::copy_dst, state::shader_read_fragment, {i - 1, 1, 0, 1}, queue_, queue_},
-                {h, state::copy_dst, target, {i, 1, 0, 1}, queue_, queue_}};
-            barrier(begin, {});
-            const auto view = device_.render_view(*t, i, 0, depth);
-            if (depth)
-                list_->OMSetRenderTargets(0, nullptr, FALSE, &view);
-            else
-                list_->OMSetRenderTargets(1, &view, FALSE, nullptr);
-            const uint32_t w = std::max(1u, t->desc.width >> i), ht = std::max(1u, t->desc.height >> i);
-            const D3D12_VIEWPORT viewport{0, 0, static_cast<float>(w), static_cast<float>(ht), 0, 1};
-            const D3D12_RECT scissor{0, 0, static_cast<LONG>(w), static_cast<LONG>(ht)};
-            list_->RSSetViewports(1, &viewport);
-            list_->RSSetScissorRects(1, &scissor);
-            list_->SetGraphicsRootDescriptorTable(0, device_.resource_heap_.gpu(descriptors + i - 1));
-            list_->DrawInstanced(3, 1, 0, 0);
-            list_->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
-            const texture_barrier end[] = {
-                {h, state::shader_read_fragment, state::copy_dst, {i - 1, 1, 0, 1}, queue_, queue_},
-                {h, target, state::copy_dst, {i, 1, 0, 1}, queue_, queue_}};
-            barrier(end, {});
-        }
+        detail::record_mip_chain(
+            h, t->mips,
+            {final == state::shader_read ? state::shader_read : state::shader_read_fragment, target, initial, final},
+            [&](std::span<const texture_barrier> transitions) { barrier(transitions, {}); },
+            [&](uint32_t i) {
+                D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+                srv.Format = t->view_format;
+                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                srv.Texture2D.MostDetailedMip = i - 1;
+                srv.Texture2D.MipLevels = 1;
+                device_.device_->CreateShaderResourceView(t->resource.get(), &srv,
+                                                          device_.resource_heap_.cpu(descriptors + i - 1));
+                const auto view = device_.render_view(*t, i, 0, depth);
+                if (depth)
+                    list_->OMSetRenderTargets(0, nullptr, FALSE, &view);
+                else
+                    list_->OMSetRenderTargets(1, &view, FALSE, nullptr);
+                const uint32_t w = std::max(1u, t->desc.width >> i), ht = std::max(1u, t->desc.height >> i);
+                const D3D12_VIEWPORT viewport{0, 0, static_cast<float>(w), static_cast<float>(ht), 0, 1};
+                const D3D12_RECT scissor{0, 0, static_cast<LONG>(w), static_cast<LONG>(ht)};
+                list_->RSSetViewports(1, &viewport);
+                list_->RSSetScissorRects(1, &scissor);
+                list_->SetGraphicsRootDescriptorTable(0, device_.resource_heap_.gpu(descriptors + i - 1));
+                list_->DrawInstanced(3, 1, 0, 0);
+                list_->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
+            });
         // We changed native state outside the normal RHI graphics path.
         // Force restoration before the next application draw/dispatch.
         invalidate_bound_state();

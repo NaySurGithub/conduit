@@ -15,7 +15,44 @@
         }                                                                                                              \
     } while (0)
 
+static void check_descriptor_runs() {
+    std::array<std::array<uint32_t, 3>, 4> offsets{};
+    std::array<uint32_t, 4> counts{};
+    for (uint32_t i = 0; i < offsets.size(); ++i) {
+        const std::array values{i * 10, i * 10 + 1, i * 10 + 2};
+        for (size_t n = 0; n <= values.size(); ++n) {
+            const auto next = std::span(values).first(n);
+            const bool changed = !std::equal(next.begin(), next.end(), offsets[i].begin());
+            CHECK(conduit::detail::update_dynamic_offsets(offsets[i], next) == changed);
+            CHECK(!conduit::detail::update_dynamic_offsets(offsets[i], next));
+        }
+    }
+    for (unsigned pattern = 0; pattern < 256; ++pattern) {
+        for (unsigned i = 0; i < 4; ++i)
+            counts[i] = (pattern >> (2 * i)) & 3;
+        for (unsigned mask = 0; mask < 16; ++mask) {
+            unsigned remaining = mask;
+            conduit::detail::bind_descriptor_runs(
+                mask, counts, offsets, [&](unsigned first, unsigned count, unsigned size, const uint32_t* data) {
+                    CHECK(remaining && first == static_cast<unsigned>(std::countr_zero(remaining)));
+                    CHECK(count == static_cast<unsigned>(std::countr_one(remaining >> first)));
+                    unsigned at = 0;
+                    for (unsigned i = first; i < first + count; ++i) {
+                        remaining &= ~(1u << i);
+                        for (unsigned j = 0; j < counts[i]; ++j) {
+                            CHECK(at < size && data && data[at] == i * 10 + j);
+                            ++at;
+                        }
+                    }
+                    CHECK(at == size);
+                });
+            CHECK(!remaining);
+        }
+    }
+}
+
 int main() {
+    check_descriptor_runs();
     std::mt19937 rng(123954u);
     using conduit::detail::subresource_states;
     for (unsigned size : {1u, 2u, 17u, 128u, 1024u, 4096u}) {

@@ -37,6 +37,51 @@ namespace conduit::detail {
         }
     }
 
+    // The group and offset count have already been validated. Java draws normally
+    // advance one uniform ring offset while the texture set has no offsets.
+    template <size_t Capacity>
+    bool update_dynamic_offsets(std::array<uint32_t, Capacity>& cached, std::span<const uint32_t> next) {
+        if (next.empty())
+            return false;
+        if (next.size() == 1) {
+            if (cached[0] == next[0])
+                return false;
+            cached[0] = next[0];
+            return true;
+        }
+        if (std::equal(next.begin(), next.end(), cached.begin()))
+            return false;
+        std::copy(next.begin(), next.end(), cached.begin());
+        return true;
+    }
+
+    // Descriptor sets are already contiguous. Gather offsets only when multiple
+    // sets in the same run supply dynamic bindings.
+    template <size_t Sets, size_t Capacity, class Emit>
+    void bind_descriptor_runs(uint32_t dirty, const std::array<uint32_t, Sets>& counts,
+                              const std::array<std::array<uint32_t, Capacity>, Sets>& offsets, Emit&& emit) {
+        for_each_dirty_run(dirty, [&](uint32_t first, uint32_t count) {
+            std::array<uint32_t, Sets * Capacity> packed;
+            const uint32_t* data = nullptr;
+            uint32_t size = 0;
+            for (uint32_t i = first; i < first + count; ++i) {
+                if (!counts[i])
+                    continue;
+                if (!size) {
+                    data = offsets[i].data();
+                } else {
+                    if (data != packed.data()) {
+                        std::copy_n(data, size, packed.data());
+                        data = packed.data();
+                    }
+                    std::copy_n(offsets[i].data(), counts[i], packed.data() + size);
+                }
+                size += counts[i];
+            }
+            emit(first, count, size, data);
+        });
+    }
+
     enum class group_update { none, dynamic, full };
 
     // The recorded command stream is byte-aligned. Compare its offsets

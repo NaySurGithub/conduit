@@ -279,6 +279,19 @@ namespace conduit {
         virtual void* native_handle() = 0;
         // call after vendor code recorded into the native command list
         virtual void invalidate_bound_state() = 0;
+
+        // Independent resources written by the same pass. Backends may combine
+        // these dependencies into a single native synchronization command.
+        virtual void uav_barriers(std::span<const texture_handle> textures, std::span<const buffer_handle> buffers) {
+            for (auto texture : textures)
+                uav_barrier(texture);
+            for (auto buffer : buffers)
+                uav_barrier(buffer);
+        }
+
+        // Optional graphics path for a sampled mip chain in one uniform input state.
+        // Success leaves all levels shader-readable. False records no work.
+        virtual bool generate_sampled_mips(texture_handle, state) { return false; }
     };
 
     struct fence_op {

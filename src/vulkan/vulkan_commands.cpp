@@ -1,3 +1,4 @@
+#include "common/mip_chain.hpp"
 #include "vulkan/vulkan_device.hpp"
 
 #include "vulkan/vulkan_convert.hpp"
@@ -198,6 +199,34 @@ namespace conduit::vk {
         counters_.barriers += images.size() + bufs.size();
     }
 
+    void cmd_list::uav_barriers(std::span<const texture_handle> textures, std::span<const buffer_handle> buffers) {
+        // A buffer UAV barrier already covers all shader writes, including images.
+        // Image-only passes keep the narrower per-image dependency.
+        if (!buffers.empty()) {
+            uav_barrier(buffers.front());
+            return;
+        }
+        if (textures.empty())
+            return;
+        if (textures.size() == 1) {
+            uav_barrier(textures.front());
+            return;
+        }
+        auto& batch = barrier_images_;
+        batch.clear();
+        for (auto handle : textures) {
+            if (const auto* tex = device_.textures_.get(handle))
+                batch.push_back(storage_dependency(*tex));
+        }
+        if (batch.empty())
+            return;
+        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.imageMemoryBarrierCount = static_cast<uint32_t>(batch.size());
+        di.pImageMemoryBarriers = batch.data();
+        device_.pipeline_barrier(cmd_, di);
+        counters_.barriers += batch.size();
+    }
+
     void cmd_list::uav_barrier(buffer_handle) {
         VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
         const auto shaders =
@@ -214,10 +243,7 @@ namespace conduit::vk {
         counters_.barriers++;
     }
 
-    void cmd_list::uav_barrier(texture_handle h) {
-        texture_rec* tex = device_.textures_.get(h);
-        if (!tex)
-            return;
+    VkImageMemoryBarrier2 cmd_list::storage_dependency(const texture_rec& texture) const {
         VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         const auto shaders =
             shader_stages(device_.caps_.features.tessellation_shaders, device_.caps_.features.geometry_shaders);
@@ -227,8 +253,16 @@ namespace conduit::vk {
         b.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
         b.oldLayout = b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b.image = tex->image;
-        b.subresourceRange = {tex->aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+        b.image = texture.image;
+        b.subresourceRange = {texture.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+        return b;
+    }
+
+    void cmd_list::uav_barrier(texture_handle h) {
+        texture_rec* tex = device_.textures_.get(h);
+        if (!tex)
+            return;
+        const auto b = storage_dependency(*tex);
         VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
         di.imageMemoryBarrierCount = 1;
         di.pImageMemoryBarriers = &b;
@@ -345,33 +379,41 @@ namespace conduit::vk {
     }
 
     bool cmd_list::generate_mips(texture_handle h) {
+        return record_mips(h, state::copy_dst, state::copy_dst);
+    }
+
+    bool cmd_list::generate_sampled_mips(texture_handle h, state initial) {
+        return record_mips(h, initial, state::shader_read);
+    }
+
+    bool cmd_list::record_mips(texture_handle h, state initial, state final) {
         const texture_rec* t = device_.textures_.get(h);
         if (!t || in_rendering_ || queue_ != queue_type::graphics || t->desc.samples != 1 ||
             t->desc.dim != texture_dim::tex2d || t->desc.depth_or_layers != 1 ||
             !has(t->desc.usage, texture_usage::copy_src) || !has(t->desc.usage, texture_usage::copy_dst) ||
             !has(device_.caps_.format_support(t->desc.format), format_use::mip_blit))
             return false;
+        if (final == state::shader_read && !has(t->desc.usage, texture_usage::sampled))
+            return false;
         if (t->desc.mips <= 1)
-            return true;
+            return initial == final;
         const VkFilter filter = t->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-        for (uint32_t i = 1; i < t->desc.mips; ++i) {
-            texture_barrier b{h, state::copy_dst, state::copy_src, {i - 1, 1, 0, 1}, queue_, queue_};
-            barrier(std::span<const texture_barrier>(&b, 1), {});
-            if (device_.use_validator_)
-                device_.validator_.expect_texture(h, {i, 1, 0, 1}, state::copy_dst, "GenerateMips dst");
-            VkImageBlit region{};
-            region.srcSubresource = {t->aspect, i - 1, 0, 1};
-            region.dstSubresource = {t->aspect, i, 0, 1};
-            region.srcOffsets[1] = {static_cast<int32_t>(std::max(1u, t->desc.width >> (i - 1))),
-                                    static_cast<int32_t>(std::max(1u, t->desc.height >> (i - 1))), 1};
-            region.dstOffsets[1] = {static_cast<int32_t>(std::max(1u, t->desc.width >> i)),
-                                    static_cast<int32_t>(std::max(1u, t->desc.height >> i)), 1};
-            device_.fn_.vkCmdBlitImage(cmd_, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image,
-                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, filter);
-            b.before = state::copy_src;
-            b.after = state::copy_dst;
-            barrier(std::span<const texture_barrier>(&b, 1), {});
-        }
+        detail::record_mip_chain(
+            h, t->desc.mips, {state::copy_src, state::copy_dst, initial, final},
+            [&](std::span<const texture_barrier> transitions) { barrier(transitions, {}); },
+            [&](uint32_t i) {
+                if (device_.use_validator_)
+                    device_.validator_.expect_texture(h, {i, 1, 0, 1}, state::copy_dst, "GenerateMips dst");
+                VkImageBlit region{};
+                region.srcSubresource = {t->aspect, i - 1, 0, 1};
+                region.dstSubresource = {t->aspect, i, 0, 1};
+                region.srcOffsets[1] = {static_cast<int32_t>(std::max(1u, t->desc.width >> (i - 1))),
+                                        static_cast<int32_t>(std::max(1u, t->desc.height >> (i - 1))), 1};
+                region.dstOffsets[1] = {static_cast<int32_t>(std::max(1u, t->desc.width >> i)),
+                                        static_cast<int32_t>(std::max(1u, t->desc.height >> i)), 1};
+                device_.fn_.vkCmdBlitImage(cmd_, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image,
+                                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, filter);
+            });
         return true;
     }
 
@@ -640,9 +682,7 @@ namespace conduit::vk {
         const auto epoch = device_.group_epoch_.load(std::memory_order_relaxed);
         if (set < max_bind_groups && group && groups_[set] == group && !device_.use_validator_ &&
             group_epochs_[set] == epoch && offsets.size() == dynamic_counts_[set]) {
-            auto& cached = dynamic_offsets_[set];
-            if (!std::equal(offsets.begin(), offsets.end(), cached.begin())) {
-                std::copy(offsets.begin(), offsets.end(), cached.begin());
+            if (detail::update_dynamic_offsets(dynamic_offsets_[set], offsets)) {
                 dirty_sets_ |= 1u << set;
                 counters_.group_binds++;
             }
@@ -799,44 +839,27 @@ namespace conduit::vk {
             return;
         if (!pipeline_.compute && vertex_dirty_)
             flush_vertex_bindings();
-        // the usual draw changes one set, mostly just its dynamic offset: bind it without gathering runs
-        const uint32_t dirty = dirty_sets_ & layout_sets_;
-        if (dirty && !(dirty & (dirty - 1))) {
-            const uint32_t i = static_cast<uint32_t>(std::countr_zero(dirty));
-            if (groups_[i] && native_sets_[i]) {
+        if (dirty_sets_) {
+            uint32_t dirty = dirty_sets_ & layout_sets_;
+            for (uint32_t pending = dirty; pending; pending &= pending - 1) {
+                const auto i = static_cast<uint32_t>(std::countr_zero(pending));
+                if (!groups_[i] || !native_sets_[i]) {
+                    fail("draw with a destroyed or missing bind group at set " + std::to_string(i));
+                    dirty &= ~(1u << i);
+                }
+            }
+            if (std::has_single_bit(dirty)) {
+                const auto i = static_cast<uint32_t>(std::countr_zero(dirty));
                 device_.fn_.vkCmdBindDescriptorSets(cmd_, pipeline_.bind_point, pipeline_.layout, i, 1,
                                                     &native_sets_[i], dynamic_counts_[i], dynamic_offsets_[i].data());
-                dirty_sets_ = 0;
+            } else {
+                detail::bind_descriptor_runs(dirty, dynamic_counts_, dynamic_offsets_,
+                                             [&](uint32_t first, uint32_t count, uint32_t size, const uint32_t* data) {
+                                                 device_.fn_.vkCmdBindDescriptorSets(
+                                                     cmd_, pipeline_.bind_point, pipeline_.layout, first, count,
+                                                     native_sets_.data() + first, size, data);
+                                             });
             }
-        }
-        if (dirty_sets_) {
-            std::array<VkDescriptorSet, max_bind_groups> sets{};
-            std::array<uint32_t, max_bind_groups * max_dynamic_offsets> offsets{};
-            uint32_t first = 0, set_count = 0, offset_count = 0;
-            const auto flush_run = [&] {
-                if (set_count)
-                    device_.fn_.vkCmdBindDescriptorSets(cmd_, pipeline_.bind_point, pipeline_.layout, first, set_count,
-                                                        sets.data(), offset_count, offsets.data());
-                set_count = offset_count = 0;
-            };
-            for (uint32_t i = 0; i < max_bind_groups; i++) {
-                VkDescriptorSet native = VK_NULL_HANDLE;
-                if ((dirty_sets_ & layout_sets_ & (1u << i))) {
-                    native = groups_[i] ? native_sets_[i] : VK_NULL_HANDLE;
-                    if (!native)
-                        fail("draw with a destroyed or missing bind group at set " + std::to_string(i));
-                }
-                if (!native) {
-                    flush_run();
-                    continue;
-                }
-                if (!set_count)
-                    first = i;
-                sets[set_count++] = native;
-                std::copy_n(dynamic_offsets_[i].begin(), dynamic_counts_[i], offsets.begin() + offset_count);
-                offset_count += dynamic_counts_[i];
-            }
-            flush_run();
             dirty_sets_ = 0;
         }
         if (push_dirty_ && pipeline_.push_bytes) {

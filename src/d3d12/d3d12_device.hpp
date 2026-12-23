@@ -260,6 +260,7 @@ namespace conduit::d3d12 {
         void barrier(std::span<const texture_barrier> textures, std::span<const buffer_barrier> buffers) override;
         void uav_barrier(buffer_handle buffer) override;
         void uav_barrier(texture_handle texture) override;
+        void uav_barriers(std::span<const texture_handle> textures, std::span<const buffer_handle> buffers) override;
         void copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                          uint64_t size) override;
         void copy_buffer_to_texture(texture_handle dst, buffer_handle src,
@@ -268,6 +269,7 @@ namespace conduit::d3d12 {
                                     std::span<const buffer_texture_copy> regions) override;
         void copy_texture(texture_handle dst, texture_handle src, std::span<const texture_copy> regions) override;
         bool generate_mips(texture_handle texture) override;
+        bool generate_sampled_mips(texture_handle texture, state initial) override;
         void fill_buffer(buffer_handle dst, uint64_t offset, uint64_t size, uint32_t value) override;
         void resolve_texture(texture_handle dst, texture_handle src) override;
         void begin_rendering(const rendering_desc& desc) override;
@@ -302,6 +304,7 @@ namespace conduit::d3d12 {
         const list_counters& counters() const { return counters_; }
 
     private:
+        bool record_mips(texture_handle texture, state initial, state final);
         void flush_bindings();
         void fail(const std::string& message);
         void transition(ID3D12Resource* resource, UINT subresource, D3D12_RESOURCE_STATES before,
