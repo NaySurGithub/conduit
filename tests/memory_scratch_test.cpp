@@ -1,8 +1,8 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "common/ReusableScratch.hpp"
-#include "common/SnapshotPool.hpp"
+#include "common/reusable_scratch.hpp"
+#include "common/snapshot_pool.hpp"
 #include <array>
 #include <thread>
 #include <algorithm>

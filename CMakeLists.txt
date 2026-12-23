@@ -86,40 +86,40 @@ include(conduit_dependencies)
 include(conduit_shaders)
 
 set(CONDUIT_SOURCES
-    src/Core.cpp
-    src/IndirectDraws.cpp
-    src/BufferUpload.cpp
-    src/ComputeChain.cpp
-    src/RenderPasses.cpp
-    src/ParallelRecorder.cpp
-    src/PipelineCache.cpp
-    src/QueueGraph.cpp
-    src/ShaderLibrary.cpp
-    src/RenderProfile.cpp
-    src/vendor/Vendor.cpp
-    src/common/StateValidator.cpp
-    src/common/ShaderReflect.cpp
-    src/null/NullDevice.cpp)
+    src/core.cpp
+    src/indirect_draws.cpp
+    src/buffer_upload.cpp
+    src/compute_chain.cpp
+    src/render_passes.cpp
+    src/parallel_recorder.cpp
+    src/pipeline_cache.cpp
+    src/queue_graph.cpp
+    src/shader_library.cpp
+    src/render_profile.cpp
+    src/vendor/vendor.cpp
+    src/common/state_validator.cpp
+    src/common/shader_reflect.cpp
+    src/null/null_device.cpp)
 
 if(CONDUIT_VULKAN)
     list(APPEND CONDUIT_SOURCES
-        src/vulkan/VulkanInstance.cpp
-        src/vulkan/VulkanDevice.cpp
-        src/vulkan/VulkanCommands.cpp
-        src/vulkan/VulkanSwapchain.cpp
-        src/vulkan/VmaImpl.cpp
+        src/vulkan/vulkan_instance.cpp
+        src/vulkan/vulkan_device.cpp
+        src/vulkan/vulkan_commands.cpp
+        src/vulkan/vulkan_swapchain.cpp
+        src/vulkan/vma_impl.cpp
         "${volk_SOURCE_DIR}/volk.c")
-    set_source_files_properties(src/vulkan/VmaImpl.cpp "${volk_SOURCE_DIR}/volk.c" PROPERTIES SKIP_LINTING ON)
+    set_source_files_properties(src/vulkan/vma_impl.cpp "${volk_SOURCE_DIR}/volk.c" PROPERTIES SKIP_LINTING ON)
 endif()
 
 if(CONDUIT_D3D12)
     list(APPEND CONDUIT_SOURCES
-        src/d3d12/D3D12Instance.cpp
-        src/d3d12/D3D12Device.cpp
-        src/d3d12/D3D12Commands.cpp
-        src/d3d12/D3D12Mips.cpp
-        src/d3d12/D3D12Swapchain.cpp
-        src/d3d12/D3D12AllocatorImpl.cpp)
+        src/d3d12/d3d12_instance.cpp
+        src/d3d12/d3d12_device.cpp
+        src/d3d12/d3d12_commands.cpp
+        src/d3d12/d3d12_mips.cpp
+        src/d3d12/d3d12_swapchain.cpp
+        src/d3d12/d3d12ma_impl.cpp)
     if(NOT MSVC)
         list(APPEND CONDUIT_SOURCES "${directx_headers_SOURCE_DIR}/src/dxguids.cpp")
     endif()
@@ -127,16 +127,16 @@ endif()
 
 if(CONDUIT_D3D11)
     list(APPEND CONDUIT_SOURCES
-        src/d3d11/D3D11Instance.cpp
-        src/d3d11/D3D11Device.cpp
-        src/d3d11/D3D11Commands.cpp)
+        src/d3d11/d3d11_instance.cpp
+        src/d3d11/d3d11_device.cpp
+        src/d3d11/d3d11_commands.cpp)
 endif()
 
 set(_conduit_metal_sources
-    src/metal/MetalConvert.mm
-    src/metal/MetalDevice.mm
-    src/metal/MetalCommands.mm
-    src/metal/MetalInstance.mm)
+    src/metal/metal_convert.mm
+    src/metal/metal_device.mm
+    src/metal/metal_commands.mm
+    src/metal/metal_instance.mm)
 if(CONDUIT_METAL)
     list(APPEND CONDUIT_SOURCES ${_conduit_metal_sources})
     set_source_files_properties(${_conduit_metal_sources}
@@ -145,23 +145,23 @@ endif()
 
 if(CONDUIT_WEBGPU)
     list(APPEND CONDUIT_SOURCES
-        src/webgpu/WebGpuConvert.cpp
-        src/webgpu/WebGpuDevice.cpp
-        src/webgpu/WebGpuPipeline.cpp
-        src/webgpu/WebGpuCommands.cpp
-        src/webgpu/WebGpuInstance.cpp)
+        src/webgpu/webgpu_convert.cpp
+        src/webgpu/webgpu_device.cpp
+        src/webgpu/webgpu_pipeline.cpp
+        src/webgpu/webgpu_commands.cpp
+        src/webgpu/webgpu_instance.cpp)
 endif()
 
 if(CONDUIT_GLES)
     list(APPEND CONDUIT_SOURCES
-        src/gles/GlesPlatform.cpp
-        src/gles/GlesTranslate.cpp
-        src/gles/GlesDevice.cpp
-        src/gles/GlesPipeline.cpp
-        src/gles/GlesCommands.cpp
-        src/gles/GlesInstance.cpp)
+        src/gles/gles_platform.cpp
+        src/gles/gles_translate.cpp
+        src/gles/gles_device.cpp
+        src/gles/gles_pipeline.cpp
+        src/gles/gles_commands.cpp
+        src/gles/gles_instance.cpp)
     if(WIN32)
-        list(APPEND CONDUIT_SOURCES src/gles/GlesPlatformWgl.cpp)
+        list(APPEND CONDUIT_SOURCES src/gles/gles_platform_wgl.cpp)
     endif()
     foreach(f spirv_cross.cpp spirv_glsl.cpp spirv_cfg.cpp spirv_parser.cpp spirv_cross_parsed_ir.cpp)
         list(APPEND CONDUIT_SOURCES "${spirv_cross_SOURCE_DIR}/${f}")
@@ -261,7 +261,7 @@ if(CONDUIT_UNITY_BUILD)
     set_target_properties(conduit PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
     # one unit per backend: each keeps its own platform headers and file-local names to itself
     foreach(source IN LISTS CONDUIT_SOURCES)
-        if(source MATCHES "Impl\\.cpp$")
+        if(source MATCHES "_impl\\.cpp$")
             set_source_files_properties("${source}" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
         elseif(source MATCHES "^src/([a-z0-9_]+)/[^/]+\\.cpp$")
             set_source_files_properties("${source}" PROPERTIES UNITY_GROUP "${CMAKE_MATCH_1}")
@@ -350,7 +350,7 @@ if(CONDUIT_D3D12)
 endif()
 
 if(_conduit_with_streamline)
-    add_library(conduit_streamline OBJECT src/vendor/Streamline.cpp)
+    add_library(conduit_streamline OBJECT src/vendor/streamline.cpp)
     set_target_properties(conduit_streamline PROPERTIES
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED ON

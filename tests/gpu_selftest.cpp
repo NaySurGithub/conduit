@@ -3,7 +3,7 @@
 #include <conduit/queue_graph.hpp>
 #include <conduit/texture_table.hpp>
 #include <array>
-#include "common/Util.hpp"
+#include "common/util.hpp"
 
 #include <cstdio>
 #include <cstdlib>

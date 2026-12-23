@@ -1,13 +1,13 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "common/Counters.hpp"
-#include "common/GroupEntryLookup.hpp"
-#include "common/InlineJob.hpp"
-#include "common/RetireQueue.hpp"
-#include "common/SnapshotPool.hpp"
-#include "common/UploadPages.hpp"
-#include "gles/GlThread.hpp"
+#include "common/counters.hpp"
+#include "common/group_entry_lookup.hpp"
+#include "common/inline_job.hpp"
+#include "common/retire_queue.hpp"
+#include "common/snapshot_pool.hpp"
+#include "common/upload_pages.hpp"
+#include "gles/gl_thread.hpp"
 #include <array>
 #include <cassert>
 #include <cstdio>

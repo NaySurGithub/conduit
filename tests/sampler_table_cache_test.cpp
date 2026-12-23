@@ -1,4 +1,4 @@
-#include "common/SamplerTableCache.hpp"
+#include "common/sampler_table_cache.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <map>

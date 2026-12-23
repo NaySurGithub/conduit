@@ -19,7 +19,7 @@
 #define CONDUIT_CAN_VERIFY_SIGNATURES 0
 #endif
 
-#include "common/Util.hpp"
+#include "common/util.hpp"
 
 #include <cstdio>
 #include <cmath>

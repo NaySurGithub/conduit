@@ -1,9 +1,9 @@
 // CPU-only comparison against the original source. To compare, compile this file
 // with the original include/src directories and -DCONDUIT_ORIGINAL_STREAM.
-#include "common/HandlePool.hpp"
-#include "common/RetireQueue.hpp"
+#include "common/handle_pool.hpp"
+#include "common/retire_queue.hpp"
 #ifndef CONDUIT_ORIGINAL_STREAM
-#include "common/CommandBytes.hpp"
+#include "common/command_bytes.hpp"
 #endif
 #include <algorithm>
 #include <array>

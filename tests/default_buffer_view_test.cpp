@@ -1,4 +1,4 @@
-#include "common/DefaultBufferView.hpp"
+#include "common/default_buffer_view.hpp"
 #include <cstdio>
 #include <initializer_list>
 using namespace conduit;

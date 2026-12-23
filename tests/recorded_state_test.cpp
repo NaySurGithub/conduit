@@ -1,4 +1,4 @@
-#include "gles/RecordedState.hpp"
+#include "gles/recorded_state.hpp"
 #include <array>
 #include <cstdlib>
 

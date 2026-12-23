@@ -1,6 +1,6 @@
-#include "Backends.hpp"
-#include "common/FillPattern.hpp"
-#include "common/FillRange.hpp"
+#include "backends.hpp"
+#include "common/fill_pattern.hpp"
+#include "common/fill_range.hpp"
 
 #include <algorithm>
 #include <array>

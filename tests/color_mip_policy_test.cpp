@@ -1,4 +1,4 @@
-#include "common/ColorMipPolicy.hpp"
+#include "common/color_mip_policy.hpp"
 #include <cstdio>
 using namespace conduit;
 int main() {

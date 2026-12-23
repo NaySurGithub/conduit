@@ -1,5 +1,5 @@
-#include "common/BoundedRing.hpp"
-#include "common/CommandState.hpp"
+#include "common/bounded_ring.hpp"
+#include "common/command_state.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>

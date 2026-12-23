@@ -1,4 +1,4 @@
-#include "common/DefaultTextureView.hpp"
+#include "common/default_texture_view.hpp"
 #include <cstdio>
 using namespace conduit;
 using namespace conduit::detail;

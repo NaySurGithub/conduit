@@ -1,4 +1,4 @@
-#include "webgpu/WgslPolicy.hpp"
+#include "webgpu/wgsl_policy.hpp"
 #include <cstdio>
 
 int main() {

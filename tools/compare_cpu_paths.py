@@ -58,9 +58,9 @@ def main():
                 binary, source = binaries[label]
                 result = json.loads(subprocess.check_output([str(binary)], text=True))
                 result["round"] = round_index + 1
-                result["retirement_header_sha256"] = digest(source / "src/common/RetireQueue.hpp")
+                result["retirement_header_sha256"] = digest(source / "src/common/retire_queue.hpp")
                 if label == "optimized":
-                    result["binding_lookup_header_sha256"] = digest(source / "src/common/BindingLookup.hpp")
+                    result["binding_lookup_header_sha256"] = digest(source / "src/common/binding_lookup.hpp")
                 report["runs"].append(result)
     # Workload results must agree before comparing timings.
     expected = report["runs"][0]["results"]

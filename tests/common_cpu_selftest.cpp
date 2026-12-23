@@ -1,5 +1,5 @@
-#include "common/BindingLookup.hpp"
-#include "common/RetireQueue.hpp"
+#include "common/binding_lookup.hpp"
+#include "common/retire_queue.hpp"
 
 #include <algorithm>
 #include <atomic>

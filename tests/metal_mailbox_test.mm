@@ -1,4 +1,4 @@
-#include "metal/MetalMailbox.hpp"
+#include "metal/metal_mailbox.hpp"
 
 // Gate drawable availability without a window or a running display server.
 @interface ControlledLayer : CAMetalLayer

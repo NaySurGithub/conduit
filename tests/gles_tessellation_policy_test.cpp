@@ -1,4 +1,4 @@
-#include "gles/TessellationPolicy.hpp"
+#include "gles/tessellation_policy.hpp"
 
 using namespace conduit;
 using namespace conduit::gles;

@@ -1,9 +1,9 @@
-#include "common/CommandBytes.hpp"
-#include "common/CommandState.hpp"
-#include "common/HandlePool.hpp"
-#include "common/RetireQueue.hpp"
-#include "common/StateValidator.hpp"
-#include "gles/GlThread.hpp"
+#include "common/command_bytes.hpp"
+#include "common/command_state.hpp"
+#include "common/handle_pool.hpp"
+#include "common/retire_queue.hpp"
+#include "common/state_validator.hpp"
+#include "gles/gl_thread.hpp"
 
 #include <array>
 #include <atomic>

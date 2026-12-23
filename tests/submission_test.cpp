@@ -1,6 +1,6 @@
 #include <conduit/conduit.hpp>
-#include "common/CommandBytes.hpp"
-#include "common/ProgramBinaryCache.hpp"
+#include "common/command_bytes.hpp"
+#include "common/program_binary_cache.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -130,6 +130,20 @@ static void test_uploads(device& dev, bool prefer_copy) {
     CHECK(batch.add({dst, 0, src, 0, 260, state::copy_src}));
     CHECK(!batch.submit(dev, {fence, 2}, prefer_copy));
     CHECK(!batch.add({dst, 0, src, 0, 4, state::depth_read}));
+    // Reuse a formerly unordered batch. Gaps in the source must survive the ordered path.
+    batch.clear();
+    CHECK(batch.add({dst, 0, src, 128, 128, state::copy_src}));
+    CHECK(batch.add({dst, 128, src, 0, 128, state::copy_src}));
+    CHECK(batch.submit(dev, {fence, 2}, prefer_copy));
+    CHECK(batch.recorded_copy_count() == 2);
+    CHECK(batch.acquire(dev));
+    cl = dev.acquire_command_list(queue_type::graphics);
+    cl->copy_buffer(read, 0, dst, 0, 256);
+    dev.submit(queue_type::graphics, cl);
+    CHECK(dev.wait_fence(fence, 2));
+    CHECK(std::memcmp(dev.map(src) + 128, dev.map(read), 128) == 0);
+    CHECK(std::memcmp(dev.map(src), dev.map(read) + 128, 128) == 0);
+    CHECK(null_device_take_errors(dev).empty());
     for (auto h : {src, dst, dst2, read})
         dev.destroy(h);
     dev.destroy(fence);
@@ -157,6 +171,10 @@ static void test_gpu_cull(device& dev) {
     job.args_before = state::indirect_argument;
     job.mode = gpu_draw_mode::fixed_slots;
     CHECK(record_gpu_cull(dev, *cl, job));
+    indirect_draw_batch invalid;
+    CHECK(invalid.add({args, 0, 1, 20}));
+    CHECK(invalid.add({args, 640, 1, 20}));
+    CHECK(!invalid.record(dev, *cl));
     job.draws.count = 33;
     CHECK(!record_gpu_cull(dev, *cl, job));
     const auto dispatches = dev.stats().dispatches;

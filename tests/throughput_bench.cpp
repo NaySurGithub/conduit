@@ -1,9 +1,9 @@
-#include "common/Counters.hpp"
-#include "common/SnapshotPool.hpp"
-#include "gles/GlThread.hpp"
+#include "common/counters.hpp"
+#include "common/snapshot_pool.hpp"
+#include "gles/gl_thread.hpp"
 #include <conduit/types.hpp>
 #ifndef CONDUIT_PRIOR_PASS
-#include "common/GroupEntryLookup.hpp"
+#include "common/group_entry_lookup.hpp"
 #endif
 #include <array>
 #include <chrono>

@@ -1,5 +1,5 @@
-#include "common/CommandState.hpp"
-#include "common/SubresourceStates.hpp"
+#include "common/command_state.hpp"
+#include "common/subresource_states.hpp"
 
 #include <array>
 #include <cstdio>

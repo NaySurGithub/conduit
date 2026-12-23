@@ -1,8 +1,8 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "common/DescriptorCopyBatch.hpp"
-#include "common/DescriptorWriteBatch.hpp"
+#include "common/descriptor_copy_batch.hpp"
+#include "common/descriptor_write_batch.hpp"
 #include <vulkan/vulkan_core.h>
 #include <cassert>
 #include <cstdio>

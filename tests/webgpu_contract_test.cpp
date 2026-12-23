@@ -1,5 +1,5 @@
 #include <conduit/device.hpp>
-#include "webgpu/WebGpuInternal.hpp"
+#include "webgpu/webgpu_internal.hpp"
 #include <cstdio>
 #include <cstring>
 
