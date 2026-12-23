@@ -1,5 +1,5 @@
-#include "common/binding_lookup.hpp"
-#include "common/retire_queue.hpp"
+#include "common/BindingLookup.hpp"
+#include "common/RetireQueue.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -182,6 +182,7 @@ namespace {
         std::atomic<int> released{0};
         std::atomic<int> active{4};
         std::vector<std::thread> producers;
+        producers.reserve(4);
         for (int thread = 0; thread < 4; thread++)
             producers.emplace_back([&, thread] {
                 for (int i = 0; i < 3000; i++) {

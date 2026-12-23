@@ -1,13 +1,14 @@
-#include "common/command_bytes.hpp"
-#include "common/command_state.hpp"
-#include "common/handle_pool.hpp"
-#include "common/retire_queue.hpp"
-#include "common/state_validator.hpp"
-#include "gles/gl_thread.hpp"
+#include "common/CommandBytes.hpp"
+#include "common/CommandState.hpp"
+#include "common/HandlePool.hpp"
+#include "common/RetireQueue.hpp"
+#include "common/StateValidator.hpp"
+#include "gles/GlThread.hpp"
 
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <exception>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -58,15 +59,17 @@ namespace {
         command_bytes copy = stream;
         CHECK(copy.data() != stream.data() && copy.size() == stream.size());
         CHECK(std::memcmp(copy.data(), stream.data(), stream.size()) == 0);
+        const auto& construction_source = stream;
         command_bytes moved = std::move(stream);
-        CHECK(stream.size() == 0 && stream.capacity() == 0);
+        CHECK(construction_source.size() == 0 && construction_source.capacity() == 0);
         auto* old = moved.data();
         auto cap = moved.capacity();
         moved.clear();
         moved.append(header{1, 0, 0}, payload{2, 3, 4});
         CHECK(moved.data() == old && moved.capacity() == cap && moved.size() == sizeof(header) + sizeof(payload));
+        const auto& assignment_source = moved;
         stream = std::move(moved);
-        CHECK(moved.size() == 0 && stream.data() == old);
+        CHECK(assignment_source.size() == 0 && stream.data() == old);
         moved = copy;
         CHECK(moved.size() == copy.size() && std::memcmp(moved.data(), copy.data(), copy.size()) == 0);
         std::function<size_t()> read = [stream = std::move(stream)] { return stream.size(); };
@@ -232,10 +235,16 @@ namespace {
         std::puts("20,000 advancing multi-queue fence completions passed");
     }
 }
-int main() {
+int main() try {
     stream_test();
     handle_test();
     state_test();
     worker_test();
     retire_test();
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "Unexpected exception: %s\n", error.what());
+    return 1;
+} catch (...) {
+    std::fputs("Unexpected non-standard exception\n", stderr);
+    return 1;
 }

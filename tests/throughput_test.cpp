@@ -1,19 +1,21 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "common/counters.hpp"
-#include "common/group_entry_lookup.hpp"
-#include "common/inline_job.hpp"
-#include "common/retire_queue.hpp"
-#include "common/snapshot_pool.hpp"
-#include "common/upload_pages.hpp"
-#include "gles/gl_thread.hpp"
+#include "common/Counters.hpp"
+#include "common/GroupEntryLookup.hpp"
+#include "common/InlineJob.hpp"
+#include "common/RetireQueue.hpp"
+#include "common/SnapshotPool.hpp"
+#include "common/UploadPages.hpp"
+#include "gles/GlThread.hpp"
 #include <array>
 #include <cassert>
 #include <cstdio>
+#include <exception>
 #include <memory>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -24,8 +26,9 @@ namespace {
     void jobs_and_uploads() {
         unsigned called = 0;
         inline_job small([p = std::make_unique<unsigned>(7), &called] { called += *p; });
+        const auto& source = small;
         inline_job moved(std::move(small));
-        assert(!small && moved);
+        assert(!source && moved);
         moved();
         moved.reset();
         assert(called == 7 && !moved);
@@ -81,7 +84,8 @@ namespace {
                     src.fill(static_cast<uint8_t>(i));
                     auto snapshot = pool.copy_unique(src.data(), src.size());
                     worker.post([&, t, i, snapshot = std::move(snapshot)] {
-                        assert(seen[t]++ == i);
+                        assert(seen[t] == i);
+                        ++seen[t];
                         for (size_t j = 0; j < snapshot->size(); ++j)
                             assert(snapshot->data()[j] == static_cast<uint8_t>(i));
                     });
@@ -95,10 +99,13 @@ namespace {
             for (auto n : seen)
                 assert(n == 5000);
         });
+        bool propagated = false;
         try {
             worker.call([]() -> void { throw std::runtime_error("test"); });
-            assert(false);
-        } catch (const std::runtime_error&) {}
+        } catch (const std::runtime_error& error) {
+            propagated = std::string_view(error.what()) == "test";
+        }
+        assert(propagated);
         worker.stop();
         worker.start();
         assert(worker.call([] { return std::make_unique<int>(42); }) != nullptr);
@@ -159,14 +166,19 @@ namespace {
         std::mt19937 rng(45);
         std::vector<bind_group_entry> entries;
         group_entry_lookup lookup;
+        gl_group_entry_lookup gl;
         for (unsigned n = 0; n < 1500; ++n) {
-            entries.resize(rng() % 90);
+            entries.resize(n % 3 == 0 ? 255 + n % 2 : rng() % 110);
             for (auto& e : entries) {
-                e.binding = rng() % 50;
+                e.binding = rng() % 110;
                 e.array_index = rng() % 3;
             }
+            if (n % 5 == 0)
+                for (size_t i = 0; i < entries.size(); ++i)
+                    entries[i].binding = static_cast<uint32_t>(i);
             lookup.assign(entries);
-            for (uint32_t binding = 0; binding < 55; ++binding) {
+            gl.assign(entries);
+            for (uint32_t binding = 0; binding < 115; ++binding) {
                 const bind_group_entry* expected = nullptr;
                 for (const auto& e : entries)
                     if (e.binding == binding && !e.array_index) {
@@ -174,8 +186,20 @@ namespace {
                         break;
                     }
                 assert(lookup.find(entries, binding) == expected);
+                const bind_group_entry* last = nullptr;
+                for (const auto& e : entries)
+                    if (e.binding == binding)
+                        last = &e;
+                assert(gl.find(entries, binding) == last);
             }
         }
+        entries.resize(3);
+        entries[0].binding = entries[2].binding = UINT32_MAX;
+        entries[1].binding = 4;
+        gl.assign(entries);
+        assert(gl.find(entries, UINT32_MAX) == &entries[2]);
+        assert(gl.find(entries, 4) == &entries[1]);
+        assert(!gl.find(entries, 0));
         retire_queue retirement;
         unsigned polls = 0, released = 0;
         const auto query = [&] {
@@ -199,11 +223,17 @@ namespace {
         counters.add(a);
         assert(counters.draws == 7 && counters.dispatches == 7 && counters.indirect == 7 && counters.barriers == 7 &&
                counters.pipeline_binds == 7 && counters.group_binds == 7);
-        std::puts("82,500 descriptor lookups, sealed-only fence polls and batched counters passed");
+        std::puts("345,000 descriptor lookups, sealed-only fence polls and batched counters passed");
     }
 }
-int main() {
+int main() try {
     jobs_and_uploads();
     pages();
     lookup_and_poll();
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "Unexpected exception: %s\n", error.what());
+    return 1;
+} catch (...) {
+    std::fputs("Unexpected non-standard exception\n", stderr);
+    return 1;
 }

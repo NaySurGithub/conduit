@@ -324,9 +324,9 @@ static void test_host_shapes_threads() {
     web.caps.adapter = web.adapter;
     web.caps.features.compute_dispatch = true;
     CHECK(choose_profile(machine({gl, web}), {}, {}, browser).api == api::webgpu);
-    user_choice forceGl;
-    forceGl.api = api::gles;
-    CHECK(choose_profile(machine({gl, web}), forceGl, {}, browser).api == api::gles);
+    user_choice force_gl;
+    force_gl.api = api::gles;
+    CHECK(choose_profile(machine({gl, web}), force_gl, {}, browser).api == api::gles);
     std::vector<known_failure> failures;
     record_failure(failures, web.adapter);
     record_failure(failures, web.adapter);

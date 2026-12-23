@@ -18,8 +18,11 @@ function(conduit_dependency name dir repo tag)
     set(${name}_SOURCE_DIR "${${name}_SOURCE_DIR}" PARENT_SCOPE)
 endfunction()
 
-if(CONDUIT_VULKAN)
+if(CONDUIT_VULKAN OR (CONDUIT_BUILD_TESTS AND CONDUIT_DESCRIPTOR_TEST))
     conduit_dependency(vulkan_headers Vulkan-Headers https://github.com/KhronosGroup/Vulkan-Headers.git v1.4.366)
+endif()
+
+if(CONDUIT_VULKAN)
     conduit_dependency(volk volk https://github.com/zeux/volk.git b7764bc7f5880139859a15d1609d2ee0c6251608)
     conduit_dependency(vma vma https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git v3.5.0)
 endif()

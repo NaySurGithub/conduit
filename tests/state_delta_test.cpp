@@ -1,5 +1,5 @@
-#include "common/command_state.hpp"
-#include "common/subresource_states.hpp"
+#include "common/CommandState.hpp"
+#include "common/SubresourceStates.hpp"
 
 #include <array>
 #include <cstdio>
@@ -69,19 +69,19 @@ int main() {
     }
     // Sparse divergent mips in a large atlas: exact ordered native barriers.
     subresource_states<unsigned> atlas;
-    constexpr unsigned atlasSize = 32768;
-    atlas.assign(atlasSize, 0);
-    for (unsigned i : {0u, 63u, 64u, 105u, 2048u, atlasSize - 1})
+    constexpr unsigned atlas_size = 32768;
+    atlas.assign(atlas_size, 0);
+    for (unsigned i : {0u, 63u, 64u, 105u, 2048u, atlas_size - 1})
         atlas.set(i, 2);
     atlas.set(105, 0);
-    const std::vector<size_t> changed{0, 63, 64, 2048, atlasSize - 1};
+    const std::vector<size_t> changed{0, 63, 64, 2048, atlas_size - 1};
     std::vector<size_t> found;
     atlas.for_each_not(0, [&](size_t i, unsigned before) {
         CHECK(before == 2);
         found.push_back(i);
     });
     CHECK(found == changed);
-    atlas.assign(atlasSize, 0);
+    atlas.assign(atlas_size, 0);
     CHECK(atlas.is_uniform(0));
     atlas.for_each_not(0, [&](size_t, unsigned) { CHECK(false); });
 
@@ -90,27 +90,27 @@ int main() {
     // multiple updates before a draw. Static bindings must never be skipped
     // when the whole set is dirty.
     using conduit::detail::group_update;
-    std::array<uint32_t, 8> staged{}, expectedOffsets{};
-    uint32_t stagedCount = 0, expectedCount = 0, group = 0, nativeGroup = 0;
-    uint32_t layout = 0, nativeLayout = 0;
-    std::array<uint32_t, 8> nativeOffsets{};
-    uint32_t nativeCount = 0;
+    std::array<uint32_t, 8> staged{}, expected_offsets{};
+    uint32_t staged_count = 0, expected_count = 0, group = 0, native_group = 0;
+    uint32_t layout = 0, native_layout = 0;
+    std::array<uint32_t, 8> native_offsets{};
+    uint32_t native_count = 0;
     bool dirty = true, full = true;
-    uint64_t oldVisits = 0, newVisits = 0;
-    constexpr unsigned staticBindings = 12, dynamicBindings = 2;
-    bool oldDirty = true;
+    uint64_t old_visits = 0, new_visits = 0;
+    constexpr unsigned static_bindings = 12, dynamic_bindings = 2;
+    bool old_dirty = true;
     for (unsigned i = 0; i < 100000; ++i) {
         if (i % 127 == 0) {
             ++layout;
-            dirty = full = oldDirty = true;
+            dirty = full = old_dirty = true;
         }
         if (i % 211 == 0) {
-            nativeGroup = ~0u;
-            dirty = full = oldDirty = true;
+            native_group = ~0u;
+            dirty = full = old_dirty = true;
         }
-        const uint32_t nextGroup = i % 17 == 0 ? rng() % 5 : group;
-        uint32_t n = expectedCount;
-        auto wanted = expectedOffsets;
+        const uint32_t next_group = i % 17 == 0 ? rng() % 5 : group;
+        uint32_t n = expected_count;
+        auto wanted = expected_offsets;
         if (i % 5 == 0)
             n = rng() % 12;
         if (i % 3 == 0)
@@ -118,81 +118,81 @@ int main() {
         std::array<uint8_t, 1 + 8 * sizeof(uint32_t)> bytes{};
         const uint32_t clamped = std::min(n, 8u);
         std::memcpy(bytes.data() + 1, wanted.data(), clamped * sizeof(uint32_t));
-        const bool changedGroup = group != nextGroup;
-        const bool changedOffsets =
-            expectedCount != clamped || !std::equal(wanted.begin(), wanted.begin() + clamped, expectedOffsets.begin());
+        const bool changed_group = group != next_group;
+        const bool changed_offsets = expected_count != clamped ||
+                                     !std::equal(wanted.begin(), wanted.begin() + clamped, expected_offsets.begin());
         const auto update =
-            conduit::detail::update_group_offsets(changedGroup, staged, stagedCount, bytes.data() + 1, n);
-        CHECK(update == (changedGroup     ? group_update::full
-                         : changedOffsets ? group_update::dynamic
-                                          : group_update::none));
-        expectedCount = clamped;
-        std::copy_n(wanted.begin(), clamped, expectedOffsets.begin());
-        CHECK(stagedCount == expectedCount &&
-              std::equal(staged.begin(), staged.begin() + stagedCount, expectedOffsets.begin()));
-        group = nextGroup;
+            conduit::detail::update_group_offsets(changed_group, staged, staged_count, bytes.data() + 1, n);
+        CHECK(update == (changed_group     ? group_update::full
+                         : changed_offsets ? group_update::dynamic
+                                           : group_update::none));
+        expected_count = clamped;
+        std::copy_n(wanted.begin(), clamped, expected_offsets.begin());
+        CHECK(staged_count == expected_count &&
+              std::equal(staged.begin(), staged.begin() + staged_count, expected_offsets.begin()));
+        group = next_group;
         dirty |= update != group_update::none;
         full |= update == group_update::full;
-        oldDirty = true; // old replayer visited every binding for every set command
+        old_dirty = true; // old replayer visited every binding for every set command
         if (i % 7 == 0)
             continue;
-        if (oldDirty)
-            oldVisits += staticBindings + dynamicBindings;
+        if (old_dirty)
+            old_visits += static_bindings + dynamic_bindings;
         if (dirty) {
             if (full) {
-                nativeGroup = group;
-                nativeLayout = layout;
+                native_group = group;
+                native_layout = layout;
             }
-            nativeOffsets = staged;
-            nativeCount = stagedCount;
-            newVisits += full ? staticBindings + dynamicBindings : dynamicBindings;
+            native_offsets = staged;
+            native_count = staged_count;
+            new_visits += full ? static_bindings + dynamic_bindings : dynamic_bindings;
         }
-        CHECK(nativeGroup == group && nativeLayout == layout && nativeCount == expectedCount);
-        CHECK(std::equal(nativeOffsets.begin(), nativeOffsets.begin() + nativeCount, expectedOffsets.begin()));
-        dirty = full = oldDirty = false;
+        CHECK(native_group == group && native_layout == layout && native_count == expected_count);
+        CHECK(std::equal(native_offsets.begin(), native_offsets.begin() + native_count, expected_offsets.begin()));
+        dirty = full = old_dirty = false;
     }
-    CHECK(newVisits < oldVisits);
+    CHECK(new_visits < old_visits);
     std::printf("100000 GLES binding replay comparisons: %llu -> %llu simulated binding visits\n",
-                static_cast<unsigned long long>(oldVisits), static_cast<unsigned long long>(newVisits));
+                static_cast<unsigned long long>(old_visits), static_cast<unsigned long long>(new_visits));
     // The graphics/compute root spaces survive switching bind points and
     // render pass boundaries, but native invalidation clears both.
     conduit::detail::native_binding_cache<uint32_t, uint32_t> bindings;
-    uint32_t actualPso = 0;
-    std::array<uint32_t, 2> actualRoots{};
-    unsigned oldRootBinds = 0, newRootBinds = 0;
-    uint32_t oldRoot = 0;
-    bool oldCompute = false;
+    uint32_t actual_pso = 0;
+    std::array<uint32_t, 2> actual_roots{};
+    unsigned old_root_binds = 0, new_root_binds = 0;
+    uint32_t old_root = 0;
+    bool old_compute = false;
     for (unsigned i = 0; i < 100000; ++i) {
         if (i % 97 == 0) {
             bindings.reset();
-            actualPso = 0;
-            actualRoots = {};
-            oldRoot = 0;
+            actual_pso = 0;
+            actual_roots = {};
+            old_root = 0;
         }
         const bool compute = (i % 11) < 3;
         const uint32_t root = 1 + uint32_t((i / 113) % 3) + unsigned(compute) * 4;
         const uint32_t pso = root * 10 + 1 + uint32_t(i / 9 % 5);
-        const bool bindPso = bindings.update_pipeline(pso);
-        CHECK(bindPso == (actualPso != pso));
-        if (bindPso)
-            actualPso = pso;
+        const bool bind_pso = bindings.update_pipeline(pso);
+        CHECK(bind_pso == (actual_pso != pso));
+        if (bind_pso)
+            actual_pso = pso;
         if (bindings.update_root(compute, root)) {
-            actualRoots[compute] = root;
-            ++newRootBinds;
+            actual_roots[compute] = root;
+            ++new_root_binds;
         }
-        if (oldRoot != root || oldCompute != compute) {
-            ++oldRootBinds;
-            oldRoot = root;
-            oldCompute = compute;
+        if (old_root != root || old_compute != compute) {
+            ++old_root_binds;
+            old_root = root;
+            old_compute = compute;
         }
-        CHECK(actualPso == pso && actualRoots[compute] == root);
+        CHECK(actual_pso == pso && actual_roots[compute] == root);
     }
-    CHECK(newRootBinds < oldRootBinds);
-    std::printf("100000 graphics/compute state comparisons: %u -> %u simulated root bindings\n", oldRootBinds,
-                newRootBinds);
+    CHECK(new_root_binds < old_root_binds);
+    std::printf("100000 graphics/compute state comparisons: %u -> %u simulated root bindings\n", old_root_binds,
+                new_root_binds);
     conduit::detail::root_constant_cache<32> cache;
     std::array<uint32_t, 32> wanted{}, native{};
-    unsigned long long fullWords = 0, sentWords = 0;
+    unsigned long long full_words = 0, sent_words = 0;
     for (unsigned step = 0; step < 100000; ++step) {
         const unsigned count = (step / 1000 % 2) ? 12 : 32;
         if (step % 91 == 0) {
@@ -205,10 +205,10 @@ int main() {
         CHECK(r.first <= count && r.count <= count - r.first);
         std::copy_n(wanted.begin() + r.first, r.count, native.begin() + r.first);
         CHECK(std::equal(wanted.begin(), wanted.begin() + count, native.begin()));
-        fullWords += count;
-        sentWords += r.count;
+        full_words += count;
+        sent_words += r.count;
     }
-    CHECK(sentWords < fullWords);
-    std::printf("120000 randomized texture state updates; 100000 root updates: %llu -> %llu DWORDs\n", fullWords,
-                sentWords);
+    CHECK(sent_words < full_words);
+    std::printf("120000 randomized texture state updates; 100000 root updates: %llu -> %llu DWORDs\n", full_words,
+                sent_words);
 }

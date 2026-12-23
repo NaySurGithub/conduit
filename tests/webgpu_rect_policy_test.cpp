@@ -1,4 +1,4 @@
-#include "webgpu/webgpu_rect_policy.hpp"
+#include "webgpu/WebGpuRectPolicy.hpp"
 #include <cstdio>
 #include <limits>
 #include <random>

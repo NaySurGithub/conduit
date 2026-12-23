@@ -1,8 +1,8 @@
 // CPU-only lifetime/layout benchmark. Compile this same file against each revision's src/include directories.
 // CONDUIT_BENCH_BASELINE selects the original DX12 layout scan; retirement always uses the included revision.
-#include "common/retire_queue.hpp"
+#include "common/RetireQueue.hpp"
 #ifndef CONDUIT_BENCH_BASELINE
-#include "common/binding_lookup.hpp"
+#include "common/BindingLookup.hpp"
 #endif
 
 #include <algorithm>

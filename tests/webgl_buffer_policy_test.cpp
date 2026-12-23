@@ -1,4 +1,4 @@
-#include "gles/webgl_buffer_policy.hpp"
+#include "gles/WebGlBufferPolicy.hpp"
 #include <cstdio>
 #include <cstdlib>
 int main() {

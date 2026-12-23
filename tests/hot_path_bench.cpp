@@ -1,15 +1,16 @@
 // CPU-only comparison against the original source. To compare, compile this file
 // with the original include/src directories and -DCONDUIT_ORIGINAL_STREAM.
-#include "common/handle_pool.hpp"
-#include "common/retire_queue.hpp"
+#include "common/HandlePool.hpp"
+#include "common/RetireQueue.hpp"
 #ifndef CONDUIT_ORIGINAL_STREAM
-#include "common/command_bytes.hpp"
+#include "common/CommandBytes.hpp"
 #endif
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -135,8 +136,14 @@ namespace {
                     static_cast<unsigned long long>(checksum));
     }
 }
-int main() {
+int main() try {
     command_recording();
     retirement();
     handle_lookup();
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "Unexpected exception: %s\n", error.what());
+    return 1;
+} catch (...) {
+    std::fputs("Unexpected non-standard exception\n", stderr);
+    return 1;
 }

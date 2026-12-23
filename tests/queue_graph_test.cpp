@@ -70,6 +70,17 @@ static void dependencies() {
     CHECK(graph.steps()[2].waits[static_cast<size_t>(queue_type::copy)] == no_queue_node);
     for (auto w : graph.steps()[3].waits)
         CHECK(w == no_queue_node);
+    // These two buffer IDs select the same local slot. Their fences must stay independent.
+    const queue_resource_use second[] = {{33, queue_access::write}};
+    const queue_resource_use both[] = {{33, queue_access::read}, {1, queue_access::read}};
+    const queue_graph_node collision[] = {
+        {queue_type::copy, {}, a}, {queue_type::compute, {}, second}, {queue_type::graphics, {}, both}};
+    for (int pass = 0; pass < 2; ++pass) {
+        CHECK(graph.compile(collision));
+        CHECK(graph.steps()[1].waits[static_cast<size_t>(queue_type::copy)] == no_queue_node);
+        CHECK(graph.steps()[2].waits[static_cast<size_t>(queue_type::copy)] == 0);
+        CHECK(graph.steps()[2].waits[static_cast<size_t>(queue_type::compute)] == 1);
+    }
     size_t future = 1;
     std::array<queue_graph_node, 2> invalid{};
     invalid[0].after = std::span(&future, 1);
@@ -117,6 +128,9 @@ static void execution() {
                                           {queue_type::graphics, {&lists[3], 1}, read, {}, false},
                                           {queue_type::graphics, {&lists[4], 1}, read, {}, false}};
         const auto before = dev->stats().submits;
+        const queue_graph_node duplicates[] = {nodes[1], nodes[2], nodes[1]};
+        CHECK(!graph.submit(*dev, duplicates, timelines));
+        CHECK(dev->stats().submits == before);
         auto missing = timelines;
         missing[2].fence = {};
         CHECK(!graph.submit(*dev, nodes, missing) && dev->stats().submits == before);

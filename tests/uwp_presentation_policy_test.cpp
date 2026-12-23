@@ -1,4 +1,4 @@
-#include "d3d12/uwp_presentation_policy.hpp"
+#include "d3d12/UwpPresentationPolicy.hpp"
 #include <cstdlib>
 #include <cstdio>
 

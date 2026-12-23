@@ -1,9 +1,9 @@
-#include "common/counters.hpp"
-#include "common/snapshot_pool.hpp"
-#include "gles/gl_thread.hpp"
+#include "common/Counters.hpp"
+#include "common/SnapshotPool.hpp"
+#include "gles/GlThread.hpp"
 #include <conduit/types.hpp>
 #ifndef CONDUIT_PRIOR_PASS
-#include "common/group_entry_lookup.hpp"
+#include "common/GroupEntryLookup.hpp"
 #endif
 #include <array>
 #include <chrono>
@@ -138,8 +138,7 @@ int main() {
         counters.count_submit();
     }
     std::printf("counter_ms %.3f checksum %llu\n", millis(t),
-                static_cast<unsigned long long>(counters.draws.load() + counters.dispatches.load() +
-                                                counters.indirect.load() + counters.barriers.load() +
-                                                counters.pipeline_binds.load() + counters.group_binds.load() +
-                                                counters.submits.load()));
+                static_cast<unsigned long long>(counters.draws.load()) + counters.dispatches.load() +
+                    counters.indirect.load() + counters.barriers.load() + counters.pipeline_binds.load() +
+                    counters.group_binds.load() + counters.submits.load());
 }

@@ -1,4 +1,4 @@
-#include "common/native_buffer_range.hpp"
+#include "common/NativeBufferRange.hpp"
 #include <cstdio>
 
 using namespace conduit;
