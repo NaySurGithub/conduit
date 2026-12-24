@@ -5,7 +5,6 @@
 #include "common/group_entry_lookup.hpp"
 #include "common/inline_job.hpp"
 #include "common/retire_queue.hpp"
-#include "common/snapshot_pool.hpp"
 #include "common/upload_pages.hpp"
 #include "gles/gl_thread.hpp"
 #include <array>
@@ -58,38 +57,22 @@ namespace {
         moved.reset();
         assert(called == 17);
 
-        snapshot_pool pool(8192, 2);
-        std::array<uint8_t, 4096> input{};
-        auto first = pool.copy_unique(input.data(), 17);
-        auto second = pool.copy_unique(input.data(), 33);
-        first.reset();
-        second.reset();
-        auto bigger = pool.copy_unique(input.data(), 1500);
-        auto* address = bigger->data();
-        assert(bigger->capacity == 2048);
-        bigger.reset();
-        auto reused = pool.copy_unique(input.data(), 1900);
-        assert(reused->data() == address && reused->size() == 1900);
-        reused.reset();
         gles::gl_thread worker;
         worker.start();
-        // Exercise real ownership transfers, source mutation after queueing,
-        // multiple producer threads, and large-capture fallback jobs.
+        // Exercise real ownership transfers, multiple producer threads, and large-capture fallback jobs.
         std::array<unsigned, 4> seen{};
         std::array<std::thread, 4> producers;
         for (unsigned t = 0; t < producers.size(); ++t) {
             producers[t] = std::thread([&, t] {
-                std::array<uint8_t, 256> src{};
                 for (unsigned i = 0; i < 5000; ++i) {
-                    src.fill(static_cast<uint8_t>(i));
-                    auto snapshot = pool.copy_unique(src.data(), src.size());
-                    worker.post([&, t, i, snapshot = std::move(snapshot)] {
+                    auto bytes = std::make_unique<std::array<uint8_t, 256>>();
+                    bytes->fill(static_cast<uint8_t>(i));
+                    worker.post([&, t, i, bytes = std::move(bytes)] {
                         assert(seen[t] == i);
                         ++seen[t];
-                        for (size_t j = 0; j < snapshot->size(); ++j)
-                            assert(snapshot->data()[j] == static_cast<uint8_t>(i));
+                        for (const uint8_t b : *bytes)
+                            assert(b == static_cast<uint8_t>(i));
                     });
-                    src.fill(255);
                 }
             });
         }
@@ -110,15 +93,7 @@ namespace {
         worker.start();
         assert(worker.call([] { return std::make_unique<int>(42); }) != nullptr);
         worker.stop();
-        snapshot_pool::lease late;
-        {
-            snapshot_pool dying;
-            late = dying.copy_unique(input.data(), input.size());
-        }
-        assert(late->size() == input.size());
-        late.reset();
-        std::puts(
-            "20,000 queued move-only uploads, fallback captures, pool growth, late release and worker restart passed");
+        std::puts("20,000 queued move-only uploads, fallback captures and worker restart passed");
     }
     void pages() {
         upload_pages planner(1024);

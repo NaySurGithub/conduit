@@ -875,34 +875,24 @@ namespace conduit::gles {
         return b && !b->shadow.empty() ? b->shadow.data() : nullptr;
     }
 
-    // upload memory is plain memory until flushed: the range is copied now, so the application may write on, and
-    // reaches the buffer in order with the work submitted before and after
+    // the GL thread uploads the range straight from the mapped memory, in order with the work submitted before and
+    // after. as on the other backends, it may be written again once that work is done
     void device::flush(buffer_handle handle, uint64_t offset, uint64_t size) {
-        buffer* b = buffers_.get(handle);
+        const buffer* b = buffers_.get(handle);
         if (!b || b->shadow.empty() || b->desc.memory == memory_class::readback || !b->gl)
             return;
         const uint64_t lo = std::min<uint64_t>(offset & ~uint64_t{3}, b->size);
         const uint64_t hi = std::min(align_up(offset + (size ? size : b->size - lo), 4), b->size);
         if (hi <= lo)
             return;
-#ifdef __EMSCRIPTEN__
-        // WebGL's command thread executes inline, so bufferSubData consumes the shadow
-        // before this call returns. Native GLES must keep its deferred snapshot.
-        b->flushed = true;
-        bind_transfer_buffer(GL_COPY_WRITE_BUFFER, b->gl);
-        gl_.glBufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(lo), static_cast<GLsizeiptr>(hi - lo),
-                            b->shadow.data() + lo);
-        return;
-#endif
-        auto copy = upload_snapshots_.copy_unique(b->shadow.data() + lo, static_cast<size_t>(hi - lo));
-        thread_.post([this, handle, lo, copy = std::move(copy)] {
+        thread_.post([this, handle, lo, hi] {
             buffer* target = buffers_.get(handle);
             if (!target)
                 return;
             target->flushed = true;
             bind_transfer_buffer(GL_COPY_WRITE_BUFFER, target->gl);
-            gl_.glBufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(lo), static_cast<GLsizeiptr>(copy->size()),
-                                copy->data());
+            gl_.glBufferSubData(GL_COPY_WRITE_BUFFER, static_cast<GLintptr>(lo), static_cast<GLsizeiptr>(hi - lo),
+                                target->shadow.data() + lo);
         });
     }
 

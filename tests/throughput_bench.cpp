@@ -1,5 +1,4 @@
 #include "common/counters.hpp"
-#include "common/snapshot_pool.hpp"
 #include "gles/gl_thread.hpp"
 #include <conduit/types.hpp>
 #ifndef CONDUIT_PRIOR_PASS
@@ -48,26 +47,6 @@ static double millis(clock_type::time_point t) {
     return std::chrono::duration<double, std::milli>(clock_type::now() - t).count();
 }
 int main() {
-    constexpr size_t upload_count = 200000;
-    detail::snapshot_pool pool;
-    std::array<uint8_t, 4096> data{};
-    uint64_t checksum = 0;
-    { auto warm = pool.copy(data.data(), data.size()); }
-    auto t = clock_type::now();
-    allocations = 0;
-    tracking = true;
-    for (size_t i = 0; i < upload_count; ++i) {
-        data[0] = static_cast<uint8_t>(i);
-#ifdef CONDUIT_PRIOR_PASS
-        auto copy = pool.copy(data.data(), 1024 + i % 3073);
-#else
-        auto copy = pool.copy_unique(data.data(), 1024 + i % 3073);
-#endif
-        checksum += copy->data()[0] + copy->size();
-    }
-    tracking = false;
-    std::printf("snapshot_ms %.3f allocations %zu checksum %llu\n", millis(t), allocations,
-                static_cast<unsigned long long>(checksum));
     gles::gl_thread worker;
     worker.start();
     uint64_t sum = 0;
@@ -81,7 +60,7 @@ int main() {
     for (int i = 0; i < 4; ++i)
         enqueue(4096);
     sum = 0;
-    t = clock_type::now();
+    auto t = clock_type::now();
     allocations = 0;
     tracking = true;
     for (int i = 0; i < 40; ++i)
@@ -103,7 +82,7 @@ int main() {
     detail::group_entry_lookup lookup;
     lookup.assign(entries);
 #endif
-    checksum = 0;
+    uint64_t checksum = 0;
     t = clock_type::now();
     for (uint32_t q : queries) {
 #ifdef CONDUIT_PRIOR_PASS

@@ -12,10 +12,10 @@ settings, render ordering, and shader formats are unchanged.
   work, recursive on-thread calls still execute inline, and each job releases
   captured upload storage before the next job runs. Exceptional producer bursts
   do not permanently retain oversized task arrays.
-- Native GLES deferred uploads: use an exclusive immutable snapshot lease,
-  eliminating shared-pointer control-block allocations. Size classes and bounded
-  eviction improve buffer reuse when upload sizes vary. Uploads still copy the
-  application shadow at flush time and execute in original queue order.
+- Native GLES deferred uploads: used an exclusive immutable snapshot lease here.
+  Since then `flush` copies nothing: the GL thread uploads from the mapped memory
+  in original queue order, so a flushed range may be written again once the work
+  submitted with it is done, as on the other backends.
 - GLES/WebGL: transient uniform data now uses reusable backing pages rather than
   replacing a single backing store in the middle of a command stream. This
   preserves earlier bound ranges across long lists, including unaligned uniform

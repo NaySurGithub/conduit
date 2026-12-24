@@ -3,7 +3,7 @@
 This is the complete updated Conduit source tree based on the supplied archive, including the earlier adaptive backend and pipeline worker policy changes. It is intended to be built separately or selected through Perlin's `PERLIN_CONDUIT_DIR` CMake option.
 
 - Reusable GLES scratch arrays eliminate repeated allocations for buffer fill, texture repacking and readback. Each scratch object retains up to 16 MiB; oversized requests use temporary allocations. Readback preserves its zero-initialization behavior.
-- Deferred mapped-memory uploads use reference-counted immutable snapshots. The device's idle snapshot pool retains at most eight buffers and 32 MiB; a buffer cannot be reused while a queued consumer owns it. Active transfers are not subject to the idle cap.
+- Deferred mapped-memory uploads used reference-counted immutable snapshots here, with an idle pool of up to 32 MiB. The GL thread now uploads from the mapped memory itself and the pool is gone.
 - The GLES idle command-stream pool retains up to 32 streams and 64 MiB, avoiding unbounded retention after large bursts.
 - Vulkan timeline submission uses reusable thread-local scratch vectors.
 - Host detection on Linux/Android respects CPU affinity and samples frequencies only from available CPUs. Pipeline compilation and recording policies leave headroom for rendering and application workers on constrained systems. Vulkan and D3D12 accept the pipeline worker budget; Metal uses a serial queue under constrained policy and a concurrent queue otherwise.

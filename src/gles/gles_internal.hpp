@@ -4,7 +4,6 @@
 #include "common/counters.hpp"
 #include "common/command_bytes.hpp"
 #include "common/handle_pool.hpp"
-#include "common/snapshot_pool.hpp"
 #include "common/util.hpp"
 #include "common/upload_pages.hpp"
 #include "gles/gles_gl.hpp"
@@ -571,7 +570,6 @@ namespace conduit::gles {
         void forget_programs(pipeline_layout_handle layout);
 
         gl_thread thread_;
-        conduit::detail::snapshot_pool upload_snapshots_;
         std::unique_ptr<gl_context> context_;
         gl_api gl_;
         gl_features features_;
