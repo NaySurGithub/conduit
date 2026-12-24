@@ -253,6 +253,24 @@ namespace conduit::gles {
         return pipeline_layouts_.alloc(std::move(l));
     }
 
+    uint32_t device::vertex_layout_of(const pipeline& p) {
+        vertex_layout_gl layout;
+        layout.attributes = p.attributes;
+        layout.attribute_count = p.attribute_count;
+        for (uint32_t s = 0; s < max_vertex_streams; s++)
+            if (p.stream_mask & (1u << s)) {
+                layout.strides[s] = p.streams[s].stride;
+                if (p.streams[s].step == vertex_step::instance)
+                    layout.instance_mask |= 1u << s;
+            }
+        std::lock_guard lock(program_mutex_);
+        const auto known = std::find(vertex_layouts_.begin(), vertex_layouts_.end(), layout);
+        const auto index = static_cast<uint32_t>(known - vertex_layouts_.begin());
+        if (known == vertex_layouts_.end())
+            vertex_layouts_.push_back(layout);
+        return index;
+    }
+
     pipeline_handle device::create_graphics_pipeline(const graphics_pipeline_desc& desc) {
         if (desc.geometry) {
             report_error("CreateGraphicsPipeline: geometry shaders are unsupported on OpenGL ES");
@@ -387,6 +405,7 @@ namespace conduit::gles {
                 }
                 p.stream_mask |= 1u << a.stream;
             }
+            p.vertex_layout = vertex_layout_of(p);
         }
 
         const program_key key{graphics ? graphics->vertex : shader_handle{},
