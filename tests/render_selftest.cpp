@@ -492,6 +492,23 @@ int main(int argc, char** argv) {
         for (buffer_handle h : {vb, ib, args, count})
             d.destroy(h);
     }
+    // per-frame groups go away with their frame slot, without a destroy
+    if (which != api::d3d11) {
+        const auto frames = [&](int count, int groups) {
+            for (int f = 0; f < count; f++) {
+                d.begin_frame();
+                for (int i = 0; i < groups; i++)
+                    t.make_group(t.tex[0], t.tex[1], true);
+                d.end_frame();
+            }
+            return d.stats().live_bind_groups;
+        };
+        const uint32_t baseline = frames(4, 0);
+        const bool made = frames(8, 16) > baseline;
+        const bool ok = made && frames(4, 0) == baseline;
+        std::printf("%-28s %s\n", "per-frame group release", ok ? "ok" : "FAIL");
+        t.failures += !ok;
+    }
     // partial readback: only the asked-for range has to be fresh
     {
         d.begin_frame();

@@ -1,5 +1,6 @@
 #include "backends.hpp"
 #include "common/counters.hpp"
+#include "common/frame_groups.hpp"
 #include "common/handle_pool.hpp"
 #include "common/fill_range.hpp"
 #include "common/native_buffer_range.hpp"
@@ -58,13 +59,16 @@ namespace conduit {
             std::vector<state_validator::bound_resource> bound;
             uint32_t dynamic_count = 0;
             bool resolved = false;
+            bool per_frame = false;
+            uint32_t next_in_frame = 0;
             // validator version at which every resource of the group was last found in the right state
             std::atomic<uint64_t> passed{0};
 
             null_bind_group() = default;
             null_bind_group(null_bind_group&& o) noexcept
                 : layout(o.layout), entries(std::move(o.entries)), layout_entries(std::move(o.layout_entries)),
-                  bound(std::move(o.bound)), dynamic_count(o.dynamic_count), resolved(o.resolved) {}
+                  bound(std::move(o.bound)), dynamic_count(o.dynamic_count), resolved(o.resolved),
+                  per_frame(o.per_frame) {}
             null_bind_group& operator=(null_bind_group&& o) noexcept {
                 layout = o.layout;
                 entries = std::move(o.entries);
@@ -72,6 +76,7 @@ namespace conduit {
                 bound = std::move(o.bound);
                 dynamic_count = o.dynamic_count;
                 resolved = o.resolved;
+                per_frame = o.per_frame;
                 passed.store(0, std::memory_order_relaxed);
                 return *this;
             }
@@ -227,7 +232,8 @@ namespace conduit {
 
         class null_device final : public device {
         public:
-            explicit null_device(const device_options& options) : options_(options) {
+            explicit null_device(const device_options& options)
+                : options_(options), frame_groups_((std::max)(1u, options.frames_in_flight)) {
                 caps_.adapter.api = api::none;
                 caps_.adapter.name = "Null (software reference)";
                 caps_.adapter.type = adapter_type::cpu;
@@ -344,8 +350,12 @@ namespace conduit {
                 g.resolved = !desc.per_frame;
                 if (g.resolved)
                     resolve_bound(g, g.bound);
+                g.per_frame = desc.per_frame;
                 stats_.live_bind_groups++;
-                return bind_groups_.alloc(std::move(g));
+                const bind_group_handle h = bind_groups_.alloc(std::move(g));
+                if (desc.per_frame)
+                    frame_groups_.add(bind_groups_, frame_slot(), h);
+                return h;
             }
             pipeline_layout_handle create_pipeline_layout(const pipeline_layout_desc& desc) override {
                 if (desc.push_constant_bytes > max_push_constant_bytes)
@@ -413,8 +423,11 @@ namespace conduit {
                 retire([this, h] { bind_layouts_.free(h); });
             }
             void destroy(bind_group_handle h) override {
-                if (bind_groups_.get(h))
+                if (const null_bind_group* g = bind_groups_.get(h)) {
+                    if (g->per_frame)
+                        return;
                     stats_.live_bind_groups--;
+                }
                 retire([this, h] { bind_groups_.free(h); });
             }
             void destroy(pipeline_layout_handle h) override {
@@ -472,6 +485,7 @@ namespace conduit {
             std::optional<bool> next_frame_ready() override { return true; }
             void begin_frame() override {
                 frame_++;
+                stats_.live_bind_groups -= frame_groups_.release(bind_groups_, frame_slot());
                 retire_.collect(submitted_);
             }
             void end_frame() override { retire_.collect(submitted_); }
@@ -530,6 +544,7 @@ namespace conduit {
             friend class null_command_list;
             friend class null_swapchain;
             device_options options_;
+            frame_groups<null_bind_group> frame_groups_;
             device_caps caps_;
             state_validator validator_;
             retire_queue retire_;

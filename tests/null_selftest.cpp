@@ -2,6 +2,7 @@
 #include "common/handle_pool.hpp"
 #include "common/retire_queue.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -236,6 +237,32 @@ static void test_swapchain() {
     CHECK(sc->acquire(img));
 }
 
+static void test_per_frame_groups() {
+    auto dev = make_device();
+    const bind_layout_handle layout = dev->create_bind_layout({});
+    bind_group_desc group;
+    group.layout = layout;
+    const bind_group_handle kept = dev->create_bind_group(group);
+    group.per_frame = true;
+    const uint32_t baseline = dev->stats().live_bind_groups;
+    for (uint32_t frame = 1; frame <= 1000; frame++) {
+        dev->begin_frame();
+        for (int i = 0; i < 64; i++)
+            CHECK(dev->create_bind_group(group));
+        // destroying one early changes nothing
+        dev->destroy(dev->create_bind_group(group));
+        dev->end_frame();
+        CHECK(dev->stats().live_bind_groups == baseline + 65 * (std::min)(frame, 2u));
+    }
+    for (int i = 0; i < 2; i++) {
+        dev->begin_frame();
+        dev->end_frame();
+    }
+    CHECK(dev->stats().live_bind_groups == baseline);
+    dev->destroy(kept);
+    CHECK(dev->stats().live_bind_groups == baseline - 1);
+}
+
 int main() {
     {
         auto dev = make_device();
@@ -253,6 +280,7 @@ int main() {
     test_texture_round_trip();
     test_draw_validation();
     test_deferred_destroy();
+    test_per_frame_groups();
     test_swapchain();
     if (g_failed) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);

@@ -59,7 +59,7 @@ namespace conduit::metal {
     device::device(id<MTLDevice> dev, const device_options& opts, const adapter_info& info)
         : device_(dev), options_(opts) {
         caps_.adapter = info;
-        options_.frames_in_flight = std::clamp(options_.frames_in_flight, 1u, 4u);
+        options_.frames_in_flight = std::clamp(options_.frames_in_flight, 1u, max_frames_in_flight);
         if (options_.async_pipelines) {
             const auto host = conduit::query_system();
             const uint32_t workers = conduit::detail::pipeline_worker_count(
@@ -344,6 +344,7 @@ namespace conduit::metal {
         }
         bind_group g;
         g.layout = desc.layout;
+        g.per_frame = desc.per_frame;
         g.entries.assign(desc.entries.begin(), desc.entries.end());
         if (!desc.per_frame)
             g.lookup.assign(g.entries);
@@ -362,7 +363,10 @@ namespace conduit::metal {
             }
         }
         live_bind_groups_.fetch_add(1, std::memory_order_relaxed);
-        return bind_groups_.alloc(std::move(g));
+        const bind_group_handle h = bind_groups_.alloc(std::move(g));
+        if (desc.per_frame)
+            frame_groups_.add(bind_groups_, frame_slot(), h);
+        return h;
     }
 
     pipeline_layout_handle device::create_pipeline_layout(const pipeline_layout_desc& desc) {
@@ -457,7 +461,8 @@ namespace conduit::metal {
         bind_layouts_.free(h);
     }
     void device::destroy(bind_group_handle h) {
-        if (bind_groups_.free(h))
+        const bind_group* g = bind_groups_.get(h);
+        if (g && !g->per_frame && bind_groups_.free(h))
             live_bind_groups_.fetch_sub(1, std::memory_order_relaxed);
     }
     void device::destroy(pipeline_layout_handle h) {
@@ -947,6 +952,7 @@ namespace conduit::metal {
         const uint64_t behind = (std::max)(1u, options_.frames_in_flight);
         if (frame_ > behind)
             completed_->wait(frame_serials_[(frame_ - behind) % frame_serials_.size()], 2'000'000'000ull);
+        live_bind_groups_.fetch_sub(frame_groups_.release(bind_groups_, frame_slot()), std::memory_order_relaxed);
     }
 
     void device::end_frame() {
