@@ -6,6 +6,7 @@
 
 #include <conduit/device.hpp>
 #include "common/counters.hpp"
+#include "common/frame_groups.hpp"
 #include "common/group_entry_lookup.hpp"
 #include "common/handle_pool.hpp"
 #include "common/shader_reflect.hpp"
@@ -123,6 +124,8 @@ namespace conduit::metal {
             texture_dim dim = texture_dim::tex2d;
         };
         std::vector<resolved_view> views;
+        bool per_frame = false;
+        uint32_t next_in_frame = 0;
         const bind_group_entry* find(uint32_t binding) const { return lookup.find(entries, binding); }
     };
 
@@ -457,9 +460,11 @@ namespace conduit::metal {
                                   std::vector<stage_slot>& slots, std::string& error);
         id<MTLFunction> load_function(const std::string& source, const std::string& entry, std::string& error);
 
+        static constexpr uint32_t max_frames_in_flight = 4;
         id<MTLDevice> device_ = nil;
         id<MTLCommandQueue> queue_ = nil;
         device_options options_;
+        frame_groups<bind_group> frame_groups_{max_frames_in_flight};
         device_caps caps_;
         // resources are made and destroyed on any thread, and lists fold their counts in at submit
         device_counters counters_;
