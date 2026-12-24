@@ -1,7 +1,9 @@
 #pragma once
 #include <conduit/types.hpp>
 
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cassert>
 #include <memory>
 #include <mutex>
@@ -9,7 +11,8 @@
 #include <vector>
 
 namespace conduit {
-    // slots live in fixed pages that never move: get() is lock free, alloc and free take a mutex
+    // slots live in pages that never move, each twice the size of the one before: get() is lock free, alloc and
+    // free take a mutex
     template <class Tag, class T> class handle_pool {
     public:
         using h = handle<Tag>;
@@ -33,10 +36,10 @@ namespace conduit {
                 free_list_.pop_back();
             } else {
                 index = next_++;
-                assert(index < page_size * max_pages);
-                const uint32_t page = index / page_size;
-                if (!pages_[page].load(std::memory_order_relaxed))
-                    pages_[page].store(new handle_pool::slot[page_size], std::memory_order_release);
+                assert(index < max_slots);
+                const place at = place_of(index);
+                if (!pages_[at.page].load(std::memory_order_relaxed))
+                    pages_[at.page].store(new handle_pool::slot[size_of(at.page)], std::memory_order_release);
             }
             handle_pool::slot& slot = slot_at(index);
             slot.value = std::move(value);
@@ -47,15 +50,13 @@ namespace conduit {
         }
 
         T* get(h handle) const {
-            if (!handle)
+            if (!handle.index())
                 return nullptr;
-            const uint32_t index = handle.index() - 1;
-            if (index >= page_size * max_pages)
-                return nullptr;
-            handle_pool::slot* page = pages_[index / page_size].load(std::memory_order_acquire);
+            const place at = place_of(handle.index() - 1);
+            handle_pool::slot* page = pages_[at.page].load(std::memory_order_acquire);
             if (!page)
                 return nullptr;
-            handle_pool::slot& slot = page[index % page_size];
+            handle_pool::slot& slot = page[at.offset];
             if (slot.status.load(std::memory_order_acquire) != (alive_bit | handle.generation()))
                 return nullptr;
             return &slot.value;
@@ -84,9 +85,9 @@ namespace conduit {
 
         template <class Fn> void for_each(Fn&& fn) const {
             std::lock_guard lock(mutex_);
-            for (uint32_t base = 0; base < next_; base += page_size) {
-                slot* page = pages_[base / page_size].load(std::memory_order_relaxed);
-                const uint32_t count = next_ - base < page_size ? next_ - base : page_size;
+            for (uint32_t base = 0, p = 0; base < next_; base += size_of(p++)) {
+                slot* page = pages_[p].load(std::memory_order_relaxed);
+                const uint32_t count = (std::min)(next_ - base, size_of(p));
                 for (uint32_t i = 0; i < count; ++i) {
                     const uint32_t status = page[i].status.load(std::memory_order_relaxed);
                     if (status & alive_bit)
@@ -96,8 +97,19 @@ namespace conduit {
         }
 
     private:
-        static constexpr uint32_t page_size = 1024;
-        static constexpr uint32_t max_pages = 4096;
+        static constexpr uint32_t first_page = 64;
+        static constexpr uint32_t max_slots = 0xFFFFFF; // what the index bits of a handle can name
+        static constexpr uint32_t max_pages = std::bit_width((max_slots - 1 + first_page) / first_page);
+
+        struct place {
+            uint32_t page, offset;
+        };
+        static constexpr uint32_t size_of(uint32_t page) { return first_page << page; }
+        static constexpr place place_of(uint32_t index) {
+            const uint32_t at = index + first_page;
+            const int zeros = std::countl_zero(at);
+            return {static_cast<uint32_t>(std::countl_zero(first_page) - zeros), at ^ (0x80000000u >> zeros)};
+        }
 
         static constexpr uint32_t generation_mask = 0xffu;
         static constexpr uint32_t alive_bit = 0x100u;
@@ -107,7 +119,8 @@ namespace conduit {
         };
 
         slot& slot_at(uint32_t index) const {
-            return pages_[index / page_size].load(std::memory_order_relaxed)[index % page_size];
+            const place at = place_of(index);
+            return pages_[at.page].load(std::memory_order_relaxed)[at.offset];
         }
 
         mutable std::mutex mutex_;

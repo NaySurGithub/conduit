@@ -92,6 +92,7 @@ namespace {
         for (uint32_t i = 0; i < handles.size(); ++i)
             CHECK(pool.get(handles[i]) && *pool.get(handles[i]) == i + 1);
         CHECK(!pool.get({}) && !pool.get(buffer_handle{0xFF000000u}));
+        CHECK(!pool.get(buffer_handle{0x01FFFFFFu}) && !pool.get(buffer_handle{0x01000000u | 10001u}));
         for (uint32_t i = 0; i < handles.size(); i += 2) {
             uint64_t value = 0;
             CHECK(pool.free(handles[i], &value) && value == i + 1);
