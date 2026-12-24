@@ -1436,8 +1436,8 @@ namespace conduit::gles {
                 pipeline_ = p;
                 pipeline_handle_ = handle;
                 pipeline_dirty_ = true;
-                attribs_dirty_ = true;
-                samplers_dirty_ = true;
+                if (!previous || previous->program != p->program)
+                    samplers_dirty_ = true;
                 if (!previous || !(previous->layout == p->layout)) {
                     layout_ = dev_.pipeline_layout_of(p->layout);
                     sets_dirty_ = full_sets_dirty_ = 0xF;
@@ -1460,7 +1460,10 @@ namespace conduit::gles {
                     } else {
                         if (all || !o.cull_face)
                             gl_.glEnable(GL_CULL_FACE);
-                        gl_.glCullFace(e.cull_face);
+                        if (c.cull_face != e.cull_face) {
+                            gl_.glCullFace(e.cull_face);
+                            c.cull_face = e.cull_face;
+                        }
                     }
                 }
                 if (all || o.front_face != e.front_face)
@@ -1765,55 +1768,102 @@ namespace conduit::gles {
 
             // ------------------------------------------------ drawing
 
+            void set_pointer(const vertex_attribute_gl& a, GLuint buffer, uint64_t offset, GLsizei stride) {
+                if (cache_.array_buffer != buffer) {
+                    gl_.glBindBuffer(GL_ARRAY_BUFFER, buffer);
+                    cache_.array_buffer = buffer;
+                }
+                if (a.integer)
+                    gl_.glVertexAttribIPointer(a.location, a.size, a.type, stride, gl_offset(offset));
+                else
+                    gl_.glVertexAttribPointer(a.location, a.size, a.type, a.normalized ? GL_TRUE : GL_FALSE, stride,
+                                              gl_offset(offset));
+                cache_.attribs[a.location].buffer = buffer;
+                cache_.attribs[a.location].offset = offset;
+            }
+
+            // where a stream starts. there is no base vertex or base instance before ES 3.2 and its extensions: start
+            // the arrays later
+            int64_t stream_start(uint32_t s, uint64_t offset, int64_t base_vertex, int64_t base_instance) const {
+                const vertex_stream_desc& stream = pipeline_->streams[s];
+                const int64_t base = stream.step == vertex_step::instance ? base_instance : base_vertex;
+                return static_cast<int64_t>(offset) + base * stream.stride;
+            }
+
+            bool arrays_hold_layout() const { return !attribs_dirty_ && pipeline_->vertex_layout == applied_layout_; }
+
+            // specifies only the streams that start somewhere else, when the rest of the arrays stays as it is
+            bool move_streams(int64_t base_vertex, int64_t base_instance) {
+                if (!arrays_hold_layout())
+                    return false;
+                std::array<int64_t, max_vertex_streams> start;
+                uint32_t moved = 0;
+                for (uint32_t mask = pipeline_->stream_mask; mask; mask &= mask - 1) {
+                    const auto s = static_cast<uint32_t>(std::countr_zero(mask));
+                    const vertex_slot& now = vertex_[s];
+                    const vertex_slot& then = applied_vertex_[s];
+                    start[s] = stream_start(s, now.offset, base_vertex, base_instance);
+                    if (!now.resolved || !now.resolved->gl || start[s] < 0)
+                        return false;
+                    if (now.buffer != then.buffer ||
+                        start[s] != stream_start(s, then.offset, applied_base_vertex_, applied_base_instance_))
+                        moved |= 1u << s;
+                }
+                for (uint32_t i = 0; moved && i < pipeline_->attribute_count; i++) {
+                    const vertex_attribute_gl& a = pipeline_->attributes[i];
+                    if ((moved & (1u << a.stream)) && a.location < cache_.attribs.size())
+                        set_pointer(a, vertex_[a.stream].resolved->gl,
+                                    static_cast<uint64_t>(start[a.stream] + a.offset),
+                                    static_cast<GLsizei>(pipeline_->streams[a.stream].stride));
+                }
+                return true;
+            }
+
             void set_arrays(int64_t base_vertex, int64_t base_instance) {
+                if (!move_streams(base_vertex, base_instance))
+                    attribs_dirty_ = !specify_arrays(base_vertex, base_instance);
+                applied_layout_ = pipeline_->vertex_layout;
+                applied_vertex_ = vertex_;
+                applied_base_vertex_ = base_vertex;
+                applied_base_instance_ = base_instance;
+            }
+
+            // false when an attribute had to be left out: the next draw may want it
+            bool specify_arrays(int64_t base_vertex, int64_t base_instance) {
                 gl_cache& c = cache_;
                 uint32_t used = 0;
-                bool dropped = false;
+                bool complete = true;
                 for (uint32_t i = 0; i < pipeline_->attribute_count; i++) {
                     const vertex_attribute_gl& a = pipeline_->attributes[i];
-                    const buffer* b = vertex_[a.stream].resolved;
-                    if (!b || !b->gl || a.location >= c.attribs.size())
+                    const vertex_slot& slot = vertex_[a.stream];
+                    if (a.location >= c.attribs.size())
                         continue;
-                    const vertex_stream_desc& stream = pipeline_->streams[a.stream];
-                    const bool per_instance = stream.step == vertex_step::instance;
-                    // there is no base vertex or base instance before ES 3.2 and its extensions: start the arrays later
-                    const int64_t base = per_instance ? base_instance : base_vertex;
-                    const int64_t offset =
-                        static_cast<int64_t>(vertex_[a.stream].offset) + a.offset + base * stream.stride;
-                    if (offset < 0) {
-                        dropped = true;
+                    const int64_t offset = stream_start(a.stream, slot.offset, base_vertex, base_instance) + a.offset;
+                    if (!slot.resolved || !slot.resolved->gl || offset < 0) {
+                        complete = false;
                         continue;
                     }
+                    const vertex_stream_desc& stream = pipeline_->streams[a.stream];
                     used |= 1u << a.location;
-                    attrib_state& s = c.attribs[a.location];
-                    const GLuint divisor = per_instance ? 1 : 0;
                     if (!(c.enabled_attribs & (1u << a.location))) {
                         gl_.glEnableVertexAttribArray(a.location);
                         c.enabled_attribs |= 1u << a.location;
                     }
-                    if (!s.valid || s.buffer != b->gl || s.offset != static_cast<uint64_t>(offset) ||
-                        s.stride != static_cast<GLsizei>(stream.stride) || s.size != a.size || s.type != a.type ||
-                        s.normalized != a.normalized || s.integer != a.integer) {
-                        if (c.array_buffer != b->gl) {
-                            gl_.glBindBuffer(GL_ARRAY_BUFFER, b->gl);
-                            c.array_buffer = b->gl;
-                        }
-                        const void* pointer = gl_offset(offset);
-                        if (a.integer)
-                            gl_.glVertexAttribIPointer(a.location, a.size, a.type, static_cast<GLsizei>(stream.stride),
-                                                       pointer);
-                        else
-                            gl_.glVertexAttribPointer(a.location, a.size, a.type, a.normalized ? GL_TRUE : GL_FALSE,
-                                                      static_cast<GLsizei>(stream.stride), pointer);
+                    attrib_state& s = c.attribs[a.location];
+                    const GLuint buffer = slot.resolved->gl;
+                    const auto stride = static_cast<GLsizei>(stream.stride);
+                    if (!s.valid || s.buffer != buffer || s.offset != static_cast<uint64_t>(offset) ||
+                        s.stride != stride || s.size != a.size || s.type != a.type || s.normalized != a.normalized ||
+                        s.integer != a.integer) {
+                        set_pointer(a, buffer, static_cast<uint64_t>(offset), stride);
                         s.valid = true;
-                        s.buffer = b->gl;
-                        s.offset = static_cast<uint64_t>(offset);
-                        s.stride = static_cast<GLsizei>(stream.stride);
+                        s.stride = stride;
                         s.size = a.size;
                         s.type = a.type;
                         s.normalized = a.normalized;
                         s.integer = a.integer;
                     }
+                    const GLuint divisor = stream.step == vertex_step::instance ? 1 : 0;
                     if (s.divisor != divisor) {
                         gl_.glVertexAttribDivisor(a.location, divisor);
                         s.divisor = divisor;
@@ -1824,11 +1874,7 @@ namespace conduit::gles {
                     gl_.glDisableVertexAttribArray(l);
                     c.enabled_attribs &= ~(1u << l);
                 }
-                applied_vertex_ = vertex_;
-                applied_base_vertex_ = base_vertex;
-                applied_base_instance_ = base_instance;
-                // an attribute left out for a negative offset may be wanted by the next draw
-                attribs_dirty_ = dropped;
+                return complete;
             }
 
             // how a draw can reach vertices the arrays were not specified for
@@ -1838,7 +1884,7 @@ namespace conduit::gles {
             // stream must have moved by the same whole number of vertices, and nothing else may have changed
             bool arrays_reach(int64_t base_vertex, int64_t base_instance, shift_by how, int64_t first,
                               int64_t& shift) const {
-                if (attribs_dirty_ || base_instance != applied_base_instance_)
+                if (!arrays_hold_layout() || base_instance != applied_base_instance_)
                     return false;
                 int64_t moved = 0;
                 bool any = false;
@@ -2055,6 +2101,7 @@ namespace conduit::gles {
             std::array<vertex_slot, max_vertex_streams> vertex_{};
             // the vertex buffers the arrays were last specified for
             std::array<vertex_slot, max_vertex_streams> applied_vertex_{};
+            uint32_t applied_layout_ = 0;
             bool attribs_dirty_ = true;
             int64_t applied_base_vertex_ = 0, applied_base_instance_ = 0;
             buffer_handle index_;

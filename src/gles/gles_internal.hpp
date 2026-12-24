@@ -169,6 +169,16 @@ namespace conduit::gles {
         bool normalized = false;
         bool integer = false;
         uint32_t offset = 0;
+        bool operator==(const vertex_attribute_gl&) const = default;
+    };
+
+    // what the vertex arrays of a pipeline depend on besides the bound buffers
+    struct vertex_layout_gl {
+        std::array<vertex_attribute_gl, max_vertex_attributes> attributes{};
+        std::array<uint32_t, max_vertex_streams> strides{};
+        uint32_t attribute_count = 0;
+        uint32_t instance_mask = 0;
+        bool operator==(const vertex_layout_gl&) const = default;
     };
 
     // one sampler2D of the translated program: a texture and the sampler it is used with
@@ -193,6 +203,8 @@ namespace conduit::gles {
         uint32_t stream_count = 0;
         // the streams any attribute reads
         uint32_t stream_mask = 0;
+        // equal for pipelines whose vertex arrays are specified the same way
+        uint32_t vertex_layout = 0;
         std::vector<combined_sampler> samplers;
         uint32_t color_count = 0;
         bool front_first = true;
@@ -354,6 +366,8 @@ namespace conduit::gles {
         bool scissor_test = false;
         pipeline_state state;
         bool state_valid = false;
+        // kept by the context while culling is off
+        GLenum cull_face = 0;
         bool read_only_depth = false;
         GLenum active_unit = ~0u;
         std::array<GLuint, 48> unit_texture{};
@@ -379,6 +393,7 @@ namespace conduit::gles {
             scissor_test = false;
             state = pipeline_state{};
             state_valid = false;
+            cull_face = 0;
             active_unit = ~0u;
             unit_texture.fill(~0u);
             unit_target.fill(~0u);
@@ -551,6 +566,7 @@ namespace conduit::gles {
         bool format_supported(format f) const;
         // GL thread: drops a pipeline's use of its program and deletes the program after its last user
         void release_program(GLuint program);
+        uint32_t vertex_layout_of(const pipeline& p);
         void forget_programs(shader_handle shader);
         void forget_programs(pipeline_layout_handle layout);
 
@@ -606,6 +622,7 @@ namespace conduit::gles {
         std::mutex program_mutex_;
         std::map<program_key, shared_program> programs_;
         std::unordered_map<GLuint, uint32_t> program_users_;
+        std::vector<vertex_layout_gl> vertex_layouts_;
 
         std::mutex fence_mutex_;
         std::condition_variable fence_cv_;
