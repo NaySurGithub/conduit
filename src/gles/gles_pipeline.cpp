@@ -182,7 +182,13 @@ namespace conduit::gles {
         g.layout = desc.layout;
         g.entries.assign(desc.entries.begin(), desc.entries.end());
         g.lookup.assign(g.entries);
-        return bind_groups_.alloc(std::move(g));
+        g.per_frame = desc.per_frame;
+        const bind_group_handle h = bind_groups_.alloc(std::move(g));
+        if (desc.per_frame) {
+            std::lock_guard lock(frame_groups_mutex_);
+            frame_groups_[frame_slot()].push_back(h);
+        }
+        return h;
     }
 
     pipeline_layout_handle device::create_pipeline_layout(const pipeline_layout_desc& desc) {

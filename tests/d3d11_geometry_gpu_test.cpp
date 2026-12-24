@@ -138,5 +138,19 @@ float4 main(float4 p : SV_Position, float4 color : TEXCOORD0) : SV_Target { retu
                      right[1]);
         return 7;
     }
+    const auto before = dev->stats().live_bind_groups;
+    constexpr uint32_t frames = 12, per_frame = 4;
+    for (uint32_t i = 0; i < frames; i++) {
+        dev->begin_frame();
+        for (uint32_t j = 0; j < per_frame; j++)
+            if (!dev->create_bind_group({binding, std::span(&ge, 1), true}))
+                return 8;
+        dev->end_frame();
+    }
+    if (dev->stats().live_bind_groups > before + 4 * per_frame) {
+        std::fprintf(stderr, "per-frame bind groups pile up: %u live, %u before\n", dev->stats().live_bind_groups,
+                     before);
+        return 9;
+    }
     std::puts("D3D11 geometry stage, uniform binding and pipeline switch readback passed");
 }
