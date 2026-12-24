@@ -397,8 +397,14 @@ namespace conduit::d3d11 {
                 g.views[i].dim = it->view_dim;
             }
         }
+        g.per_frame = desc.per_frame;
         live_groups_++;
-        return bind_groups_.alloc(std::move(g));
+        const bind_group_handle h = bind_groups_.alloc(std::move(g));
+        if (desc.per_frame) {
+            std::lock_guard lock(frame_groups_mutex_);
+            frame_groups_[frame_slot()].push_back(h);
+        }
+        return h;
     }
 
     pipeline_layout_handle device::create_pipeline_layout(const pipeline_layout_desc& desc) {
@@ -444,7 +450,8 @@ namespace conduit::d3d11 {
         bind_layouts_.free(h);
     }
     void device::destroy(bind_group_handle h) {
-        if (bind_groups_.free(h))
+        const bind_group* g = bind_groups_.get(h);
+        if (g && !g->per_frame && bind_groups_.free(h))
             live_groups_--;
     }
     void device::destroy(pipeline_layout_handle h) {
@@ -1104,6 +1111,13 @@ namespace conduit::d3d11 {
         const uint64_t behind = (std::max)(1u, options_.frames_in_flight);
         if (frame_ > behind)
             wait_fence(frame_fence_, frame_ - behind, 2'000'000'000ull);
+        // recording resolves a group into native views and buffers, so finished lists do not need it any more
+        std::lock_guard lock(frame_groups_mutex_);
+        std::vector<bind_group_handle>& groups = frame_groups_[frame_slot()];
+        for (const bind_group_handle h : groups)
+            if (bind_groups_.free(h))
+                live_groups_--;
+        groups.clear();
     }
 
     void device::end_frame() {

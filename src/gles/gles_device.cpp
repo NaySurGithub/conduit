@@ -773,7 +773,11 @@ namespace conduit::gles {
         thread_.post([this, h] { bind_layouts_.free(h); });
     }
     void device::destroy(bind_group_handle h) {
-        thread_.post([this, h] { bind_groups_.free(h); });
+        thread_.post([this, h] {
+            const bind_group* g = bind_groups_.get(h);
+            if (g && !g->per_frame)
+                bind_groups_.free(h);
+        });
     }
     void device::destroy(pipeline_layout_handle h) {
         thread_.post([this, h] {
@@ -1031,6 +1035,16 @@ namespace conduit::gles {
         const uint64_t behind = std::max(1u, options_.frames_in_flight);
         if (frame_ > behind && !wait_now(frame_fence_, frame_ - behind, 10'000'000'000ull))
             report_error("begin_frame waited 10 seconds for the GL thread to finish an earlier frame");
+        std::vector<bind_group_handle> groups;
+        {
+            std::lock_guard lock(frame_groups_mutex_);
+            groups.swap(frame_groups_[frame_slot()]);
+        }
+        if (!groups.empty())
+            thread_.post([this, groups = std::move(groups)] {
+                for (const bind_group_handle h : groups)
+                    bind_groups_.free(h);
+            });
     }
 
     void device::end_frame() {

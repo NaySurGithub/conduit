@@ -99,6 +99,7 @@ namespace conduit::gles {
         bind_layout_handle layout;
         std::vector<bind_group_entry> entries;
         detail::gl_group_entry_lookup lookup;
+        bool per_frame = false;
 
         const bind_group_entry* find(uint32_t binding) const { return lookup.find(entries, binding); }
     };
@@ -649,6 +650,8 @@ namespace conduit::gles {
         std::atomic<uint32_t> live_textures_{0};
         uint64_t frame_ = 0;
         fence_handle frame_fence_;
+        std::mutex frame_groups_mutex_;
+        std::array<std::vector<bind_group_handle>, 4> frame_groups_;
         bool closing_ = false;
         uint32_t max_uniform_bindings_ = 24;
         uint32_t max_texture_units_ = 32;

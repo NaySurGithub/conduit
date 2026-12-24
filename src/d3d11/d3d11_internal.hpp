@@ -121,6 +121,7 @@ namespace conduit::d3d11 {
             texture_dim dim = texture_dim::tex2d;
         };
         std::vector<texture_view> views;
+        bool per_frame = false;
     };
 
     struct pipeline_layout {
@@ -472,6 +473,8 @@ namespace conduit::d3d11 {
         bool constant_offsetting_ = false;
         uint64_t frame_ = 0;
         fence_handle frame_fence_;
+        std::mutex frame_groups_mutex_;
+        std::array<std::vector<bind_group_handle>, 4> frame_groups_;
 
         std::mutex ctx_mutex_;
         std::mutex view_mutex_;
