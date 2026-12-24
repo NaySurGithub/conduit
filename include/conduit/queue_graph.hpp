@@ -36,7 +36,7 @@ namespace conduit {
     class queue_graph {
     public:
         bool compile(std::span<const queue_graph_node> nodes);
-        std::span<const queue_graph_step> steps() const { return schedule; }
+        std::span<const queue_graph_step> steps() const { return schedule_; }
         // Each fence has exactly one producer queue; value is last enqueued
         // value. A cross-queue producer requires a fence. Each provided active
         // timeline also signals its last node, for external lifetime tracking.
@@ -48,10 +48,10 @@ namespace conduit {
             size_t writer = no_queue_node;
             std::array<size_t, queue_count> readers{no_queue_node, no_queue_node, no_queue_node};
         };
-        std::unordered_map<uint64_t, history> overflow_history;
-        std::vector<queue_graph_step> schedule;
-        std::vector<std::array<size_t, queue_count>> ancestry;
-        std::vector<uint64_t> signal_values;
-        std::vector<command_list*> command_scratch;
+        std::unordered_map<uint64_t, history> overflow_history_;
+        std::vector<queue_graph_step> schedule_;
+        std::vector<std::array<size_t, queue_count>> ancestry_;
+        std::vector<uint64_t> signal_values_;
+        std::vector<command_list*> command_scratch_;
     };
 }
