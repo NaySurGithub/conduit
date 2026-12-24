@@ -108,9 +108,11 @@ static void test_storage_order(device& dev) {
         list->barrier(texture_barrier{image, state::undefined, state::copy_dst});
         list->copy_buffer_to_texture(image, upload, std::span(&copy, 1));
         list->set_pipeline(pipeline);
+        list->barrier(texture_barrier{image, state::copy_dst, state::shader_write});
         list->set_bind_group(0, group, {});
         for (uint32_t i = 0; i < passes; ++i) {
-            list->barrier(texture_barrier{image, i ? state::shader_write : state::copy_dst, state::shader_write});
+            if (i)
+                list->barrier(texture_barrier{image, state::shader_write, state::shader_write});
             list->dispatch(width / 64, 1, 1);
         }
         list->barrier(texture_barrier{image, state::shader_write, state::copy_src});

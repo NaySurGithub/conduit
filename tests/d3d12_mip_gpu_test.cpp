@@ -147,19 +147,20 @@ int main(int argc, char** argv) {
     if (!found)
         return strict ? 1 : 77;
     auto dev = inst->create_device(opts);
-    const bool windowsBackend = backend == api::vulkan || backend == api::d3d12;
+    const bool windows_backend = backend == api::vulkan || backend == api::d3d12;
     const auto supported = [&](format fmt) {
         return dev && has(dev->caps().format_support(fmt), format_use::mip_blit);
     };
-    const bool testDepth = backend == api::d3d12 || (backend == api::vulkan && supported(format::d32_float));
-    const bool testPacked = backend == api::metal || (windowsBackend && supported(format::r11g11b10_float));
+    const bool test_depth = backend == api::d3d12 || (backend == api::vulkan && supported(format::d32_float));
+    const bool test_packed = backend == api::metal || (windows_backend && supported(format::r11g11b10_float));
     if (!dev || !check(*dev, format::rgba8_unorm, false) ||
-        (windowsBackend && !check(*dev, format::rgba8_unorm, false, 127, 35, true)) ||
-        (testDepth && (!check(*dev, format::d32_float, true) || !check(*dev, format::d32_float, true, 33, 17, true))) ||
-        (testPacked && !check(*dev, format::r11g11b10_float, false))) {
+        (windows_backend && !check(*dev, format::rgba8_unorm, false, 127, 35, true)) ||
+        (test_depth &&
+         (!check(*dev, format::d32_float, true) || !check(*dev, format::d32_float, true, 33, 17, true))) ||
+        (test_packed && !check(*dev, format::r11g11b10_float, false))) {
         std::fprintf(stderr, "Native mip generation/readback failed: %s\n",
                      dev ? dev->debug_report().c_str() : "no device");
         return 1;
     }
-    std::puts(testDepth ? "Color and depth mip generation/readback passed" : "Color mip generation/readback passed");
+    std::puts(test_depth ? "Color and depth mip generation/readback passed" : "Color mip generation/readback passed");
 }

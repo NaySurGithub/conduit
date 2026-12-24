@@ -6,12 +6,12 @@
 
 int main() {
     using namespace conduit;
-    constexpr std::size_t nodeCount = 24;
+    constexpr std::size_t node_count = 24;
     constexpr std::size_t iterations = 10000;
     constexpr std::array queues{queue_type::copy, queue_type::compute, queue_type::graphics};
-    std::array<std::array<queue_resource_use, 2>, nodeCount> uses{};
-    std::array<queue_graph_node, nodeCount> nodes{};
-    for (std::size_t index = 0; index < nodeCount; ++index) {
+    std::array<std::array<queue_resource_use, 2>, node_count> uses{};
+    std::array<queue_graph_node, node_count> nodes{};
+    for (std::size_t index = 0; index < node_count; ++index) {
         uses[index][0] = {1 + index % 16, queue_access::read};
         uses[index][1] = {1 + (index + 1) % 16, queue_access::write};
         nodes[index].queue = queues[index % queues.size()];
@@ -30,7 +30,7 @@ int main() {
             if (!graph.compile(nodes)) {
                 return 1;
             }
-            checksum += graph.steps()[step % nodeCount].signal;
+            checksum += graph.steps()[step % node_count].signal;
         }
         const auto elapsed = std::chrono::steady_clock::now() - start;
         sample = std::chrono::duration<double, std::nano>(elapsed).count() / iterations;
