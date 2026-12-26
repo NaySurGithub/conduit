@@ -2529,9 +2529,8 @@ namespace conduit::vk {
                 for (size_t i = 0; i < fd.touched; i++)
                     fn_.vkResetDescriptorPool(device_, fd.pools[i], 0);
                 fd.used = fd.touched = 0;
-                for (bind_group_handle g : fd.groups)
-                    if (bind_groups_.free(g))
-                        live_groups_--;
+                if (!fd.groups.empty())
+                    live_groups_ -= bind_groups_.free_many(fd.groups);
                 if (!fd.groups.empty())
                     group_epoch_.fetch_add(1, std::memory_order_relaxed);
                 fd.groups.clear();

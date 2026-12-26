@@ -54,19 +54,23 @@ namespace conduit {
                 std::lock_guard lock(mutex_);
                 if (items_.empty())
                     return;
-                // begin/end frame polling can observe the same completed fence values.
-                // With no newly sealed or pushed callbacks, an identical poll cannot
-                // release anything else. Cache only this exact vector, not an ordering assumption.
-                if (scan_valid_ && last_completed_ == completed)
-                    return;
-                last_completed_ = completed;
+                // Track one missing prerequisite for each blocked batch.
+                // Other queues may advance without making any release possible.
+                if (scan_valid_) {
+                    bool ready = false;
+                    for (size_t i = 0; i < queue_count; ++i)
+                        ready |= wake_[i] != 0 && completed[i] >= wake_[i];
+                    if (!ready)
+                        return;
+                }
+                wake_.fill(0);
                 scan_valid_ = true;
                 // Normal frame retirement has componentwise nondecreasing serials.
                 // Only use the prefix fast path while that invariant holds; arbitrary
                 // push() sequences still scan every batch in insertion order.
                 for (auto it = items_.begin(); it != items_.end();) {
                     auto current = it++;
-                    if (covered(current->serials, completed)) {
+                    if (ready_or_arm(current->serials, completed)) {
                         pending_ -= current->releases.size();
                         running.splice(running.end(), items_, current);
                     } else if (monotone_) {
@@ -151,6 +155,17 @@ namespace conduit {
             // Any excess empty batches are destroyed by the caller after this lock is released.
         }
 
+        bool ready_or_arm(const queue_serials& need, const queue_serials& done) {
+            for (size_t i = 0; i < queue_count; ++i) {
+                if (done[i] >= need[i])
+                    continue;
+                if (!wake_[i] || need[i] < wake_[i])
+                    wake_[i] = need[i];
+                return false;
+            }
+            return true;
+        }
+
         static bool covered(const queue_serials& need, const queue_serials& done) {
             for (size_t i = 0; i < queue_count; i++)
                 if (done[i] < need[i])
@@ -163,7 +178,7 @@ namespace conduit {
         std::vector<std::function<void()>> open_;
         std::atomic<bool> has_sealed_work_{false}; // Mirrors !items_.empty(); writers hold mutex_.
         size_t pending_ = 0;
-        queue_serials last_completed_{};
+        queue_serials wake_{};
         bool scan_valid_ = false;
         bool monotone_ = true;
     };

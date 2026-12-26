@@ -587,9 +587,17 @@ namespace conduit::webgpu {
             // All previous-frame command lists have been encoded/submitted.
             // WebGPU command buffers retain their resources; only release RHI handles.
             std::lock_guard lock(frame_groups_mutex_);
-            for (uint32_t group : frame_groups_)
-                if (bind_groups_.free(bind_group_handle{group}))
-                    live_groups_--;
+            std::array<bind_group_handle, 64> batch;
+            size_t used = 0;
+            for (uint32_t group : frame_groups_) {
+                batch[used++] = bind_group_handle{group};
+                if (used == batch.size()) {
+                    live_groups_ -= bind_groups_.free_many(batch);
+                    used = 0;
+                }
+            }
+            if (used)
+                live_groups_ -= bind_groups_.free_many(std::span(batch).first(used));
             frame_groups_.clear();
         }
         {

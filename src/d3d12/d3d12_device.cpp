@@ -522,8 +522,8 @@ namespace conduit::d3d12 {
         const auto flushCopies = [&](uint32_t at, std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> src) {
             const UINT count = static_cast<UINT>(src.size());
             const auto dst = resource_heap_.cpu(at);
-            if (count == 1)
-                device_->CopyDescriptorsSimple(1, dst, src[0], D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            if (count == 1 || srv_pool_.contiguous(src) || buffer_view_pool_.contiguous(src))
+                device_->CopyDescriptorsSimple(count, dst, src[0], D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             else
                 device_->CopyDescriptors(1, &dst, &count, count, src.data(), nullptr,
                                          D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -1613,14 +1613,35 @@ namespace conduit::d3d12 {
             std::lock_guard lock(frame_group_mutex_);
             groups.swap(frame_groups_[s].groups);
         }
-        for (bind_group_handle g : groups) {
-            bind_group_rec rec;
-            if (bind_groups_.free(g, &rec)) {
-                live_groups_--;
+        struct cleanup {
+            uint32_t offset, count;
+            int sampler;
+            bool ring;
+        };
+        std::array<cleanup, 64> pending;
+        std::span<const bind_group_handle> remaining(groups);
+        while (!remaining.empty()) {
+            const auto batch = remaining.first((std::min)(remaining.size(), pending.size()));
+            size_t used = 0;
+            live_groups_ -= bind_groups_.free_many(batch, [&](const bind_group_rec& rec) {
+                if (!rec.ring || rec.sampler_table >= 0)
+                    pending[used++] = {rec.table_offset, rec.table_count, rec.sampler_table, rec.ring};
+            });
+            bool has_samplers = false;
+            for (size_t i = 0; i < used; ++i) {
+                const auto& rec = pending[i];
                 if (!rec.ring)
-                    resource_heap_.free(rec.table_offset, rec.table_count);
-                release_sampler_table(rec.sampler_table);
+                    resource_heap_.free(rec.offset, rec.count);
+                has_samplers |= rec.sampler >= 0;
             }
+            if (has_samplers) {
+                std::lock_guard lock(sampler_mutex_);
+                for (size_t i = 0; i < used; ++i)
+                    sampler_tables_.release(pending[i].sampler, [&](uint32_t offset, uint32_t count) {
+                        sampler_heap_.free(offset, count);
+                    });
+            }
+            remaining = remaining.subspan(batch.size());
         }
         if (!groups.empty())
             group_epoch_.fetch_add(1, std::memory_order_relaxed);

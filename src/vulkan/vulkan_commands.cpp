@@ -305,6 +305,37 @@ namespace conduit::vk {
         device_.fn_.vkCmdCopyBuffer(cmd_, s->buffer, d->buffer, 1, &region);
     }
 
+    void cmd_list::copy_buffer_regions(buffer_handle dst, buffer_handle src, std::span<const buffer_region> ranges) {
+        if (dst == src || ranges.empty()) {
+            command_list::copy_buffer_regions(dst, src, ranges);
+            return;
+        }
+        buffer_rec* d = device_.buffers_.get(dst);
+        buffer_rec* s = device_.buffers_.get(src);
+        uint64_t end = 0;
+        for (auto [to, from, bytes] : ranges) {
+            if (!d || !s || !bytes || to < end || !detail::valid_copy_range(d->desc.size, to, bytes) ||
+                !detail::valid_copy_range(s->desc.size, from, bytes)) {
+                command_list::copy_buffer_regions(dst, src, ranges);
+                return;
+            }
+            end = to + bytes;
+        }
+        if (device_.use_validator_) {
+            device_.validator_.expect_buffer(src, state::copy_src, "CopyBuffer src");
+            device_.validator_.expect_buffer(dst, state::copy_dst, "CopyBuffer dst");
+        }
+        VkBufferCopy native[64];
+        while (!ranges.empty()) {
+            const auto n = static_cast<uint32_t>((std::min)(ranges.size(), size_t{64}));
+            for (uint32_t i = 0; i < n; ++i)
+                native[i] = {ranges[i].src_offset, ranges[i].dst_offset, ranges[i].bytes};
+            device_.fn_.vkCmdCopyBuffer(cmd_, s->buffer, d->buffer, n, native);
+            ranges = ranges.subspan(n);
+        }
+    }
+
+
     void cmd_list::copy_buffer_to_texture(texture_handle dst, buffer_handle src,
                                           std::span<const buffer_texture_copy> regions) {
         texture_rec* t = device_.textures_.get(dst);

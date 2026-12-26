@@ -253,6 +253,31 @@ namespace conduit::d3d12 {
         list_->CopyBufferRegion(d->resource.get(), dst_offset, s->resource.get(), src_offset, size);
     }
 
+    void cmd_list::copy_buffer_regions(buffer_handle dst, buffer_handle src, std::span<const buffer_region> ranges) {
+        if (dst == src || ranges.empty()) {
+            command_list::copy_buffer_regions(dst, src, ranges);
+            return;
+        }
+        buffer_rec* d = device_.buffers_.get(dst);
+        buffer_rec* s = device_.buffers_.get(src);
+        uint64_t end = 0;
+        for (auto [to, from, bytes] : ranges) {
+            if (!d || !s || !bytes || to < end || !detail::valid_copy_range(d->desc.size, to, bytes) ||
+                !detail::valid_copy_range(s->desc.size, from, bytes)) {
+                command_list::copy_buffer_regions(dst, src, ranges);
+                return;
+            }
+            end = to + bytes;
+        }
+        if (device_.use_validator_) {
+            device_.validator_.expect_buffer(src, state::copy_src, "CopyBuffer src");
+            device_.validator_.expect_buffer(dst, state::copy_dst, "CopyBuffer dst");
+        }
+        for (auto [to, from, bytes] : ranges)
+            list_->CopyBufferRegion(d->resource.get(), to, s->resource.get(), from, bytes);
+    }
+
+
     namespace {
         bool footprint(const texture_rec& t, const buffer_texture_copy& r, D3D12_PLACED_SUBRESOURCE_FOOTPRINT& out,
                        std::string& why) {

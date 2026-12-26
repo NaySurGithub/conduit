@@ -1,3 +1,4 @@
+#include "common/upload_order.hpp"
 #include <conduit/conduit.hpp>
 #include "common/command_bytes.hpp"
 #include "common/program_binary_cache.hpp"
@@ -144,6 +145,26 @@ static void test_uploads(device& dev, bool prefer_copy) {
     CHECK(std::memcmp(dev.map(src) + 128, dev.map(read), 128) == 0);
     CHECK(std::memcmp(dev.map(src), dev.map(read) + 128, 128) == 0);
     CHECK(null_device_take_errors(dev).empty());
+    // More than two full native batches, shuffled, with holes between destinations.
+    const auto big = make_buffer(dev, 8192, buffer_usage::copy_dst | buffer_usage::copy_src);
+    const auto check = make_buffer(dev, 8192, buffer_usage::copy_dst, memory_class::readback);
+    batch.clear();
+    for (uint32_t i = 0; i < 1024; ++i) {
+        const uint32_t k = (i * 373) % 1024;
+        CHECK(batch.add({big, k * 8, src, (k % 64) * 4, 4, state::copy_src}));
+    }
+    CHECK(batch.submit(dev, {fence, 3}, prefer_copy));
+    CHECK(batch.recorded_copy_count() == 1024);
+    CHECK(batch.acquire(dev));
+    cl = dev.acquire_command_list(queue_type::graphics);
+    cl->copy_buffer(check, 0, big, 0, 8192);
+    dev.submit(queue_type::graphics, cl);
+    dev.wait_idle();
+    for (unsigned k = 0; k < 1024; ++k)
+        CHECK(std::memcmp(dev.map(check) + k * 8, dev.map(src) + (k % 64) * 4, 4) == 0);
+    CHECK(null_device_take_errors(dev).empty());
+    dev.destroy(big);
+    dev.destroy(check);
     for (auto h : {src, dst, dst2, read})
         dev.destroy(h);
     dev.destroy(fence);

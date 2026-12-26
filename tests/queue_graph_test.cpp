@@ -17,6 +17,52 @@ static unsigned errors = 0;
 
 static void dependencies() {
     queue_graph graph;
+    {
+        std::array<queue_graph_node, 3> serial{};
+        const std::array<size_t, 1> dep{1};
+        serial[2].after = dep;
+        CHECK(graph.compile(serial));
+        for (const auto& step : graph.steps()) {
+            CHECK(!step.signal);
+            for (auto value : step.waits)
+                CHECK(value == no_queue_node);
+        }
+        serial[1].after = dep;
+        CHECK(!graph.compile(serial));
+        CHECK(graph.steps().empty());
+        serial[1].after = {};
+        const std::array<queue_resource_use, 1> invalid{{{0, queue_access::write}}};
+        serial[1].uses = invalid;
+        CHECK(!graph.compile(serial));
+        CHECK(graph.steps().empty());
+    }
+    {
+        std::array<queue_graph_node, 5> nodes{};
+        std::array<queue_resource_use, 1> src{{{15, queue_access::write}}}, dst{{{15, queue_access::read}}};
+        nodes[0].queue = queue_type::copy;
+        nodes[0].uses = src;
+        nodes[3].uses = dst;
+        std::array<size_t, 1> dep{2};
+        nodes[4].after = dep;
+        for (int pass = 0; pass < 3; ++pass) {
+            CHECK(graph.compile(nodes));
+            CHECK(graph.steps()[0].signal);
+        }
+        dst[0].resource = 16;
+        CHECK(graph.compile(nodes));
+        CHECK(!graph.steps()[0].signal);
+        dst[0].access = static_cast<queue_access>(255);
+        CHECK(!graph.compile(nodes));
+        dst[0].access = queue_access::read;
+        CHECK(graph.compile(nodes));
+        dep[0] = 4;
+        CHECK(!graph.compile(nodes));
+        dep[0] = 0;
+        CHECK(graph.compile(nodes));
+        CHECK(graph.steps()[0].signal);
+        nodes[0].wait_for_swapchain = true;
+        CHECK(!graph.compile(nodes));
+    }
     std::mt19937 random(452);
     constexpr size_t n = 48;
     for (unsigned trial = 0; trial < 3000; ++trial) {
@@ -24,7 +70,8 @@ static void dependencies() {
         std::array<queue_graph_node, n> nodes{};
         for (size_t i = 0; i < n; ++i) {
             for (auto& u : uses[i])
-                u = {1 + random() % 16, random() % 3 ? queue_access::read : queue_access::write};
+                u = {1 + (trial % 2 ? 32 * (random() % 80) : random() % 16),
+                     random() % 3 ? queue_access::read : queue_access::write};
             nodes[i].queue = static_cast<queue_type>(random() % queue_count);
             nodes[i].uses = uses[i];
         }
@@ -136,6 +183,10 @@ static void execution() {
         CHECK(!graph.submit(*dev, nodes, missing) && dev->stats().submits == before);
         CHECK(graph.submit(*dev, nodes, timelines));
         CHECK(dev->stats().submits - before == 4); // last two graphics nodes fuse
+        CHECK(graph.steps().back().signal);
+        CHECK(graph.compile(nodes));
+        CHECK(!graph.steps().back().signal);
+        CHECK(graph.steps()[0].signal && graph.steps()[2].signal);
         auto* data = dev->map(out);
         CHECK(data != nullptr);
         if (data)

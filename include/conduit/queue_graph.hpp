@@ -1,7 +1,6 @@
 #pragma once
 #include <conduit/device.hpp>
 #include <limits>
-#include <unordered_map>
 
 namespace conduit {
     // Whole-resource hazards. Ownership/layout changes count as writes. The
@@ -44,11 +43,34 @@ namespace conduit {
         bool submit(device& dev, std::span<const queue_graph_node> nodes, std::array<fence_op, queue_count>& timelines);
 
     private:
-        struct history {
-            size_t writer = no_queue_node;
-            std::array<size_t, queue_count> readers{no_queue_node, no_queue_node, no_queue_node};
+        struct cached_node {
+            size_t uses, after;
+            queue_type queue;
+            bool swapchain;
         };
-        std::unordered_map<uint64_t, history> overflow_history_;
+        // submit() may promote at most one signal per lane.
+        std::array<size_t, queue_count> promoted_{};
+        size_t promoted_count_ = 0;
+        unsigned retry_ = 0;
+        bool serial_ = false;
+        std::vector<cached_node> topology_;
+        std::vector<queue_resource_use> uses_;
+        std::vector<size_t> edges_;
+        bool compile_mixed(std::span<const queue_graph_node> nodes);
+        bool matches(std::span<const queue_graph_node> nodes) const;
+        void remember(std::span<const queue_graph_node> nodes);
+        struct history {
+            size_t writer = 0;
+            std::array<size_t, queue_count> readers{};
+        };
+        struct overflow_slot {
+            uint64_t key = 0;
+            size_t generation = 0;
+            history state;
+        };
+        history& overflow(uint64_t resource);
+        std::vector<overflow_slot> overflow_history_;
+        size_t generation_ = 0, occupied_ = 0;
         std::vector<queue_graph_step> schedule_;
         std::vector<std::array<size_t, queue_count>> ancestry_;
         std::vector<uint64_t> signal_values_;

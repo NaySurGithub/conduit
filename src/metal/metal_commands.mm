@@ -180,6 +180,28 @@ namespace conduit::metal {
                           size:size];
     }
 
+    void cmd_list::copy_buffer_regions(buffer_handle dst, buffer_handle src, std::span<const buffer_region> ranges) {
+        if (dst == src || ranges.empty()) {
+            command_list::copy_buffer_regions(dst, src, ranges);
+            return;
+        }
+        buffer* d = device_.buffers_.get(dst);
+        buffer* s = device_.buffers_.get(src);
+        if (!d || !s) {
+            device_.report_error("CopyBuffer: bad handle");
+            return;
+        }
+        auto encoder = blit();
+        for (auto [to, from, bytes] : ranges) {
+            if (to >= d->size || from >= s->size)
+                continue;
+            const auto n = (std::min)({bytes, d->size - to, s->size - from});
+            if (n)
+                [encoder copyFromBuffer:s->native sourceOffset:from toBuffer:d->native destinationOffset:to size:n];
+        }
+    }
+
+
     void cmd_list::copy_buffer_to_texture(texture_handle dst, buffer_handle src,
                                           std::span<const buffer_texture_copy> regions) {
         texture* t = device_.textures_.get(dst);

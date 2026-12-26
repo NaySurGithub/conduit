@@ -215,6 +215,7 @@ namespace conduit::vk {
         void uav_barriers(std::span<const texture_handle> textures, std::span<const buffer_handle> buffers) override;
         void copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                          uint64_t size) override;
+        void copy_buffer_regions(buffer_handle dst, buffer_handle src, std::span<const buffer_region> ranges) override;
         void copy_buffer_to_texture(texture_handle dst, buffer_handle src,
                                     std::span<const buffer_texture_copy> regions) override;
         void copy_texture_to_buffer(buffer_handle dst, texture_handle src,

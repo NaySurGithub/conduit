@@ -1,10 +1,12 @@
+#include <string_view>
 #include <conduit/queue_graph.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
 
-int main() {
+int main(int argc, char** argv) {
+    const std::string_view mode = argc > 1 ? argv[1] : "mixed";
     using namespace conduit;
     constexpr std::size_t node_count = 24;
     constexpr std::size_t iterations = 10000;
@@ -14,7 +16,7 @@ int main() {
     for (std::size_t index = 0; index < node_count; ++index) {
         uses[index][0] = {1 + index % 16, queue_access::read};
         uses[index][1] = {1 + (index + 1) % 16, queue_access::write};
-        nodes[index].queue = queues[index % queues.size()];
+        nodes[index].queue = mode == "serial" ? queue_type::graphics : queues[index % queues.size()];
         nodes[index].uses = uses[index];
     }
 
@@ -27,6 +29,8 @@ int main() {
     for (auto& sample : samples) {
         const auto start = std::chrono::steady_clock::now();
         for (std::size_t step = 0; step < iterations; ++step) {
+            if (mode == "varying")
+                uses[step % node_count][0].resource = 1 + ((step + step / node_count) % 16);
             if (!graph.compile(nodes)) {
                 return 1;
             }

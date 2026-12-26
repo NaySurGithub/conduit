@@ -75,6 +75,19 @@ namespace conduit::d3d12 {
             return {cpu_start_.ptr + static_cast<SIZE_T>(index) * increment_};
         }
 
+        bool contiguous(std::span<const D3D12_CPU_DESCRIPTOR_HANDLE> handles) const {
+            if (handles.empty() || !increment_ || handles.front().ptr < cpu_start_.ptr)
+                return false;
+            const auto offset = handles.front().ptr - cpu_start_.ptr;
+            if (offset % increment_ || handles.size() > capacity_ ||
+                offset / increment_ > capacity_ - handles.size())
+                return false;
+            for (size_t i = 1; i < handles.size(); ++i)
+                if (handles[i].ptr != handles.front().ptr + i * increment_)
+                    return false;
+            return true;
+        }
+
     private:
         winrt::com_ptr<ID3D12DescriptorHeap> heap_;
         D3D12_CPU_DESCRIPTOR_HANDLE cpu_start_{};
@@ -265,6 +278,7 @@ namespace conduit::d3d12 {
         void uav_barriers(std::span<const texture_handle> textures, std::span<const buffer_handle> buffers) override;
         void copy_buffer(buffer_handle dst, uint64_t dst_offset, buffer_handle src, uint64_t src_offset,
                          uint64_t size) override;
+        void copy_buffer_regions(buffer_handle dst, buffer_handle src, std::span<const buffer_region> ranges) override;
         void copy_buffer_to_texture(texture_handle dst, buffer_handle src,
                                     std::span<const buffer_texture_copy> regions) override;
         void copy_texture_to_buffer(buffer_handle dst, texture_handle src,

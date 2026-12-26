@@ -1114,9 +1114,8 @@ namespace conduit::d3d11 {
         // recording resolves a group into native views and buffers, so finished lists do not need it any more
         std::lock_guard lock(frame_groups_mutex_);
         std::vector<bind_group_handle>& groups = frame_groups_[frame_slot()];
-        for (const bind_group_handle h : groups)
-            if (bind_groups_.free(h))
-                live_groups_--;
+        if (!groups.empty())
+            live_groups_ -= bind_groups_.free_many(groups);
         groups.clear();
     }
 

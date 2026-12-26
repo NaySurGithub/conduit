@@ -1,3 +1,4 @@
+#include "common/upload_order.hpp"
 #include <conduit/submission.hpp>
 
 #include <algorithm>
@@ -52,15 +53,9 @@ namespace conduit {
         const queue_type queue = dedicated ? queue_type::copy : queue_type::graphics;
         before_.clear();
         after_.clear();
-        const auto less = [](const buffer_upload& x, const buffer_upload& y) {
-            return x.dst.value < y.dst.value || (x.dst == y.dst && x.dst_offset < y.dst_offset);
-        };
         const bool ordered = sorted_;
-        if (!ordered) {
-            order_.resize(copies_.size());
-            std::iota(order_.begin(), order_.end(), size_t{0});
-            std::sort(order_.begin(), order_.end(), [&](size_t a, size_t b) { return less(copies_[a], copies_[b]); });
-        }
+        if (!ordered)
+            detail::upload_order(copies_, order_);
         const auto at = [&](size_t index) -> const buffer_upload& { return copies_[ordered ? index : order_[index]]; };
         const buffer_upload* previous = nullptr;
         const buffer_desc* dst = nullptr;
@@ -100,29 +95,12 @@ namespace conduit {
         // Validation proves that destinations do not overlap and sources are upload buffers.
         // Merge adjacent ranges even when the caller added them out of order.
         recorded_copies_ = 0;
-        // add() already coalesced every adjacent pair in submission order.
-        if (ordered) {
-            for (const auto& copy : copies_)
-                list->copy_buffer(copy.dst, copy.dst_offset, copy.src, copy.src_offset, copy.bytes);
-            recorded_copies_ = copies_.size();
-        } else {
-            buffer_upload run = at(0);
-            const auto emit = [&] {
-                list->copy_buffer(run.dst, run.dst_offset, run.src, run.src_offset, run.bytes);
-                ++recorded_copies_;
-            };
-            for (size_t k = 1; k < copies_.size(); ++k) {
-                const auto& copy = at(k);
-                if (run.dst == copy.dst && run.src == copy.src && run.after == copy.after &&
-                    run.dst_offset + run.bytes == copy.dst_offset && run.src_offset + run.bytes == copy.src_offset) {
-                    run.bytes += copy.bytes;
-                } else {
-                    emit();
-                    run = copy;
-                }
-            }
-            emit();
+        buffer_copy_batch batch(*list);
+        for (size_t i = 0; i < copies_.size(); ++i) {
+            const auto& copy = at(i);
+            recorded_copies_ += batch.add_region(copy.dst, copy.dst_offset, copy.src, copy.src_offset, copy.bytes);
         }
+        batch.flush();
         list->barrier({}, after_);
         dev.submit(queue, submit_desc{std::span<command_list* const>(&list, 1), {}, std::span(&completion, 1), false});
         owner_ = &dev;

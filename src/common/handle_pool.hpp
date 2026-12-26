@@ -4,9 +4,10 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
-#include <cassert>
+#include <stdexcept>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -35,11 +36,13 @@ namespace conduit {
                 index = free_list_.back();
                 free_list_.pop_back();
             } else {
-                index = next_++;
-                assert(index < max_slots);
+                if (next_ >= max_slots)
+                    throw std::length_error("conduit handle pool exhausted");
+                index = next_;
                 const place at = place_of(index);
                 if (!pages_[at.page].load(std::memory_order_relaxed))
                     pages_[at.page].store(new handle_pool::slot[size_of(at.page)], std::memory_order_release);
+                ++next_;
             }
             handle_pool::slot& slot = slot_at(index);
             slot.value = std::move(value);
@@ -67,15 +70,50 @@ namespace conduit {
             T* value = get(handle);
             if (!value)
                 return false;
-            handle_pool::slot& slot = slot_at(handle.index() - 1);
             if (out)
                 *out = std::move(*value);
-            slot.value = T{};
-            // Resource users must still synchronize destruction with use.
-            slot.status.store((handle.generation() + 1) & generation_mask, std::memory_order_release);
-            free_list_.push_back(handle.index() - 1);
-            live_--;
+            release_slot(handle);
             return true;
+        }
+
+        // Capture only the cleanup data while locked. Heap and sampler operations
+        // belong outside the pool lock. Bound each hold for concurrent recorders.
+        template <class Capture> uint32_t free_many(std::span<const h> handles, Capture capture) {
+            uint32_t count = 0;
+            while (!handles.empty()) {
+                const auto batch = handles.first((std::min)(size_t{64}, handles.size()));
+                std::lock_guard lock(mutex_);
+                for (h handle : batch) {
+                    if (const T* value = get(handle)) {
+                        capture(*value);
+                        release_slot(handle);
+                        ++count;
+                    }
+                }
+                handles = handles.subspan(batch.size());
+            }
+            return count;
+        }
+
+        uint32_t free_many(std::span<const h> handles) {
+            return free_many(handles, [](const T&) {});
+        }
+
+        template <class Next> uint32_t free_chain(h head, Next next) {
+            uint32_t count = 0;
+            while (head) {
+                std::lock_guard lock(mutex_);
+                for (unsigned i = 0; i < 64 && head; ++i) {
+                    const T* value = get(head);
+                    if (!value)
+                        return count;
+                    const h successor = next(*value);
+                    release_slot(head);
+                    head = successor;
+                    ++count;
+                }
+            }
+            return count;
         }
 
         uint32_t live() const {
@@ -121,6 +159,15 @@ namespace conduit {
         slot& slot_at(uint32_t index) const {
             const place at = place_of(index);
             return pages_[at.page].load(std::memory_order_relaxed)[at.offset];
+        }
+
+        // Caller holds mutex_ and has checked this generation.
+        void release_slot(h handle) {
+            auto& entry = slot_at(handle.index() - 1);
+            entry.value = T{};
+            entry.status.store((handle.generation() + 1) & generation_mask, std::memory_order_release);
+            free_list_.push_back(handle.index() - 1);
+            --live_;
         }
 
         mutable std::mutex mutex_;

@@ -5,7 +5,9 @@
 #define CONDUIT_WEBGL_INDEX_BUFFER_ABI 2
 #define CONDUIT_FRAME_SLOT_READINESS_ABI 1
 
+#include <array>
 #include <functional>
+#define CONDUIT_BUFFER_REGIONS_ABI 1
 #include <memory>
 #include <optional>
 
@@ -209,6 +211,10 @@ namespace conduit {
         virtual bool vendor_interposed() const { return false; }
     };
 
+    struct buffer_region {
+        uint64_t dst_offset, src_offset, bytes;
+    };
+
     class command_list {
     public:
         virtual ~command_list() = default;
@@ -298,6 +304,54 @@ namespace conduit {
         // Optional graphics path for a sampled mip chain in one uniform input state.
         // Success leaves all levels shader-readable. False records no work.
         virtual bool generate_sampled_mips(texture_handle, state) { return false; }
+        // Ordered, disjoint destination ranges. Existing backends retain the scalar path.
+        virtual void copy_buffer_regions(buffer_handle dst, buffer_handle src, std::span<const buffer_region> ranges) {
+            for (auto r : ranges)
+                copy_buffer(dst, r.dst_offset, src, r.src_offset, r.bytes);
+        }
+    };
+
+    // Caller flushes before any intervening command, barrier or end of list.
+    class buffer_copy_batch {
+    public:
+        explicit buffer_copy_batch(command_list& list) : list_(list) {}
+        void add(buffer_handle dst, uint64_t to, buffer_handle src, uint64_t from, uint64_t bytes) {
+            add_region(dst, to, src, from, bytes);
+        }
+        // True when a new region was queued, including across automatic flushes.
+        bool add_region(buffer_handle dst, uint64_t to, buffer_handle src, uint64_t from, uint64_t bytes) {
+            if (!bytes)
+                return false;
+            if (count_) {
+                auto& last = ranges_[count_ - 1];
+                if (dst != dst_ || src != src_ || to < last.dst_offset || to - last.dst_offset < last.bytes)
+                    flush();
+                else if (dst != src && to - last.dst_offset == last.bytes && from >= last.src_offset &&
+                         from - last.src_offset == last.bytes && bytes <= UINT64_MAX - last.bytes) {
+                    last.bytes += bytes;
+                    return false;
+                } else if (count_ == ranges_.size())
+                    flush();
+            }
+            dst_ = dst;
+            src_ = src;
+            ranges_[count_++] = {to, from, bytes};
+            return true;
+        }
+        void flush() {
+            if (count_ == 1)
+                list_.copy_buffer(dst_, ranges_[0].dst_offset, src_, ranges_[0].src_offset, ranges_[0].bytes);
+            else if (count_)
+                list_.copy_buffer_regions(dst_, src_, {ranges_.data(), count_});
+            count_ = 0;
+        }
+
+    private:
+        command_list& list_;
+        std::array<buffer_region, 64> ranges_;
+        buffer_handle dst_{}, src_{};
+        size_t count_ = 0;
+
     };
 
     struct fence_op {

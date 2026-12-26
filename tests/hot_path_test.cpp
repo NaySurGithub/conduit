@@ -1,6 +1,7 @@
 #include "common/command_bytes.hpp"
 #include "common/command_state.hpp"
 #include "common/handle_pool.hpp"
+#include "common/frame_groups.hpp"
 #include "common/retire_queue.hpp"
 #include "common/state_validator.hpp"
 #include "gles/gl_thread.hpp"
@@ -83,6 +84,35 @@ namespace {
         }
         CHECK(caught);
         std::puts("30,000 variable records: byte equality, reuse, copy and move passed");
+    }
+    void batch_release_test() {
+        struct group {
+            uint32_t next_in_frame = 0;
+            size_t id = 0;
+        };
+        frame_groups<group>::pool pool;
+        frame_groups<group> frames(2);
+        std::vector<bind_group_handle> batch;
+        for (size_t i = 0; i < 513; ++i) {
+            batch.push_back(pool.alloc({0, i}));
+            frames.add(pool, i % 2, pool.alloc({0, i}));
+        }
+        const auto stale = batch[129];
+        CHECK(pool.free(stale));
+        const auto live = pool.alloc({0, 999});
+        batch.push_back(batch[7]);
+        batch.push_back({});
+        size_t expected = 0;
+        const auto released = pool.free_many(batch, [&](const group& g) {
+            if (expected == 129)
+                ++expected;
+            CHECK(g.id == expected++);
+        });
+        CHECK(released == 512 && expected == 513);
+        CHECK(pool.get(live) && !pool.get(stale));
+        CHECK(frames.release(pool, 1) == 256 && frames.release(pool, 1) == 0);
+        CHECK(frames.release(pool, 0) == 257 && pool.live() == 1);
+        CHECK(pool.free(live) && !pool.live());
     }
     void handle_test() {
         handle_pool<buffer_tag, uint64_t> pool;
@@ -238,6 +268,7 @@ namespace {
 }
 int main() try {
     stream_test();
+    batch_release_test();
     handle_test();
     state_test();
     worker_test();

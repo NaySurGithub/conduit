@@ -37,6 +37,33 @@ int main() {
     queue.flush_all();
     if (released != batches + 2 || queue.pending() != 0)
         return 4;
+    // Out-of-order dependencies, a moving unrelated queue, and a
+    // prerequisite that moves to a second queue after the first wake.
+    for (uint32_t i = batches; i; --i) {
+        queue_serials serial{};
+        serial[0] = i;
+        serial[1] = 5;
+        queue.push(serial, [&] { ++released; });
+    }
+    auto start = std::chrono::steady_clock::now();
+    for (uint32_t i = 0; i < polls; ++i) {
+        stalled[2] = i;
+        queue.collect(stalled);
+    }
+    auto moving = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    stalled[0] = batches / 2;
+    queue.collect(stalled);
+    if (queue.pending() != batches)
+        return 5;
+    stalled[1] = 5;
+    queue.collect(stalled);
+    if (queue.pending() != batches / 2)
+        return 6;
+    stalled[0] = batches;
+    queue.collect(stalled);
+    if (queue.pending() || released != 2 * batches + 2)
+        return 7;
+    std::printf("moving unrelated queue %.4f ms\n", moving);
     std::sort(times.begin(), times.end());
     std::printf("%u outstanding batches, %u unchanged polls, median %.4f ms (5 trials), all %u callbacks released "
                 "exactly once\n",

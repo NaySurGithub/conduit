@@ -20,15 +20,8 @@ namespace conduit {
         }
 
         uint32_t release(pool& groups, uint32_t slot) {
-            uint32_t released = 0;
-            bind_group_handle group{heads_[slot].exchange(0)};
-            while (const Group* g = groups.get(group)) {
-                const bind_group_handle next{g->next_in_frame};
-                groups.free(group);
-                group = next;
-                released++;
-            }
-            return released;
+            return groups.free_chain(bind_group_handle{heads_[slot].exchange(0)},
+                                     [](const Group& g) { return bind_group_handle{g.next_in_frame}; });
         }
 
     private:
